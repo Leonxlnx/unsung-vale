@@ -88,7 +88,7 @@ export class People {
       else { const a = (def.ring[1] / 24) * 6.283; x = spire.x + Math.cos(a) * def.ring[0]; z = spire.z + Math.sin(a) * def.ring[0]; yaw = Math.atan2(spire.x - x, spire.z - z); }
       W.stream(x, z, 6);
       const y = W.floorBelow(x, (spire?.base ?? game.sites.spawn.y) + 1.6, z, 6);
-      const n = { def, x, y, z, yaw, home: yaw, spire, awake: !spire || spire.tuned, k: !spire || spire.tuned ? 1 : 0, t: Math.random() * 10, headYaw: 0, gesture: 0, mats: [], meshes: [] };
+      const n = { def, x, y, z, yaw, walkYaw: yaw, home: yaw, spire, awake: !spire || spire.tuned, k: !spire || spire.tuned ? 1 : 0, t: Math.random() * 10, headYaw: 0, gesture: 0, mats: [], meshes: [] };
       this._build(n, depth);
       if (def.walk) {
         const cx = spire?.x ?? x - 4, cz = spire?.z ?? z, rad = Math.hypot(x - cx, z - cz) || 1, a0 = Math.atan2(z - cz, x - cx);
@@ -165,6 +165,7 @@ export class People {
       const g = merged([bowl, tube([0, 0.11, 0], [0, 0.48, 0], 0.02, 0.016, 6)]); g.rotateZ(0.7); g.translate(0.02, 0.98, -0.19);
       add(body, g, wood);
     }
+    root.updateMatrixWorld(true);
     this.pipe.scene.add(root);
     this._dye(n);
   }
@@ -231,7 +232,7 @@ export class People {
           const dx = n.to[0] - n.x, dz = n.to[1] - n.z, dd = Math.hypot(dx, dz), sp = (n.def.h < 0.8 ? 1.45 : 0.82) * dt;
           if (dd < 0.12) { n.moving = false; n.wt = 5 + Math.random() * 10; n.home = n.to === n.b ? n.yawB : n.yawA; }
           else { n.x += (dx / dd) * Math.min(dd, sp); n.z += (dz / dd) * Math.min(dd, sp); n.walkYaw = Math.atan2(dx, dz); n.root.position.set(n.x, n.y, n.z); }
-        } else if (!n.moving && !near && (n.wt -= dt) <= 0) { n.moving = true; n.to = n.to === n.b ? n.a : n.b; }
+        } else if (!n.moving && !near && (n.wt -= dt) <= 0) { n.moving = true; n.to = n.to === n.b ? n.a : n.b; n.walkYaw = Math.atan2(n.to[0] - n.x, n.to[1] - n.z); }
         // Nobody walks through anybody: he is eased out of the way of whoever he stands in.
         if (dist < 0.62 && dist > 1e-3 && !talking) g.pushHero(((p.pos.x - n.x) / dist) * (0.62 - dist), ((p.pos.z - n.z) / dist) * (0.62 - dist));
         n.gait = (n.gait ?? 0) + ((n.moving && !near ? 1 : 0) - (n.gait ?? 0)) * Math.min(1, dt * 4);
