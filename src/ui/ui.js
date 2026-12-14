@@ -205,6 +205,13 @@ export class UI {
     // Any key or click moves past the opening.
     const skip = (e) => { if (game.state === 'intro' && (e.type === 'mousedown' || ['Space', 'Enter', 'Escape'].includes(e.code))) this.story?.skip(); };
     window.addEventListener('keydown', skip); window.addEventListener('mousedown', skip);
+    window.addEventListener('keydown', (e) => {
+      if (game.state !== 'menu' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      const dir = e.code === 'KeyA' || e.code === 'ArrowLeft' ? -1 : e.code === 'KeyD' || e.code === 'ArrowRight' ? 1 : 0;
+      if (!dir) return;
+      e.preventDefault();
+      this._stepJourney(dir);
+    });
     this.el.goal.textContent = game.objective;
   }
 
@@ -499,7 +506,7 @@ export class UI {
       else { const d = wrap(Math.atan2(rel.x - p.x, rel.z - p.z) - yaw), x = Math.max(-112, Math.min(112, -d * COMPASS)); el.pinRelic.style.transform = `translateX(${x.toFixed(1)}px)`; el.pinRelic.style.opacity = '1'; } }
   }
 
-  // --- the journey screens: map, journal, hero ---
+  // --- the journey screens: map, journal, hero, guide ---
   _journey(tab) {
     // Until the mapmaker has handed one over there is no map to open.
     const mapTab = this.root.querySelector('#journey [data-jtab="map"]'); mapTab.hidden = !this.game.hasMap;
@@ -511,6 +518,13 @@ export class UI {
     if (tab === 'journal') this._renderJournal();
     if (tab === 'hero') this._renderHero();
     if (tab === 'guide') this.root.querySelector('#journey .pane.guide').innerHTML = GUIDE.map(([head, rows]) => `<div class="col"><h3>${head}</h3>${rows.map(([t, x]) => `<div class="sk on guide"><i></i><div><b>${t}</b><span>${x}</span></div></div>`).join('')}</div>`).join('');
+  }
+  _stepJourney(dir) {
+    const tabs = ['map', 'journal', 'hero', 'guide'].filter((t) => t !== 'map' || this.game.hasMap);
+    const i = Math.max(0, tabs.indexOf(this.jtab));
+    this.onSound?.('ui_click');
+    this._journey(tabs[(i + dir + tabs.length) % tabs.length]);
+    if (document.activeElement?.dataset?.jtab) this.root.querySelector(`#journey [data-jtab="${this.jtab}"]`)?.focus();
   }
 
   // The land from above, drawn once in the inks of an old chart: dark water, pale mesa
