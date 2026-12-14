@@ -65,6 +65,7 @@ load takes a little while because the world is baked on your GPU.
 | In a menu | Mouse | Stick or D-pad to move, A to press, B to close |
 | Zoom the camera | Mouse wheel | |
 | Photo mode (free camera; click saves a PNG) | H | |
+| Full screen (captures Ctrl+W and browser shortcuts) | F11 | |
 | Pause | Esc | Start |
 
 A spire is tuned by striking its notes: rings of light close on the shaft one after another,
