@@ -6,6 +6,10 @@ const DEFAULT_KEYS = {
   sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'], dodge: ['ControlLeft', 'AltLeft', 'KeyC'],
   interact: ['KeyE'], lock: ['KeyQ', 'Tab'], walk: ['KeyX'], pulse: ['KeyF'], pause: ['Escape', 'KeyP'], photo: ['KeyH'], map: ['KeyM'], journal: ['KeyJ'], heal: ['KeyR'],
 };
+// In full screen Chromium lets the page claim Ctrl+W and other reserved chords so a forward
+// roll (Ctrl + W) cannot close the tab in the middle of a fight.
+const LOCKED_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyT', 'KeyN', 'Tab'];
+const GAME_CODES = new Set([...Object.values(DEFAULT_KEYS).flat(), ...LOCKED_KEYS]);
 
 export class Input {
   constructor(canvas) {
@@ -25,10 +29,14 @@ export class Input {
     this._down = new Set();
 
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'F11') { e.preventDefault(); this.toggleFullscreen(); return; }
+      if (this.enabled && (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ControlLeft', 'AltLeft'].includes(e.code)
+        || ((e.ctrlKey || e.metaKey) && GAME_CODES.has(e.code)))) {
+        e.preventDefault();
+      }
       if (e.repeat) return;
       this.keys.add(e.code);
       for (const [action, codes] of Object.entries(DEFAULT_KEYS)) if (codes.includes(e.code)) this._down.add(action);
-      if (this.enabled && ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ControlLeft', 'AltLeft'].includes(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
@@ -48,6 +56,10 @@ export class Input {
       this._dx += e.movementX; this._dy += e.movementY; this.usingPad = false;
     });
     document.addEventListener('pointerlockchange', () => { this._skipMove = 2; this._dx = 0; this._dy = 0; });
+    document.addEventListener('fullscreenchange', () => {
+      if (document.fullscreenElement) navigator.keyboard?.lock?.(LOCKED_KEYS)?.catch?.(() => {});
+      else navigator.keyboard?.unlock?.();
+    });
     canvas.addEventListener('wheel', (e) => { this._wheel = (this._wheel ?? 0) + Math.sign(e.deltaY); }, { passive: true });
   }
 
@@ -62,6 +74,20 @@ export class Input {
   }
   unlockPointer() { if (document.pointerLockElement) document.exitPointerLock(); }
   get locked() { return document.pointerLockElement === this.canvas; }
+
+  get fullscreen() { return !!document.fullscreenElement; }
+  setFullscreen(on) {
+    if (on && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.()?.then?.(() => {
+        navigator.keyboard?.lock?.(LOCKED_KEYS)?.catch?.(() => {});
+        if (this.enabled) this.lockPointer();
+      })?.catch?.(() => {});
+    } else if (!on && document.fullscreenElement) {
+      navigator.keyboard?.unlock?.();
+      document.exitFullscreen?.()?.catch?.(() => {});
+    }
+  }
+  toggleFullscreen() { this.setFullscreen(!this.fullscreen); }
 
   // Call once per frame before game logic.
   update() {

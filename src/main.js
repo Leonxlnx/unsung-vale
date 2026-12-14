@@ -265,6 +265,15 @@ ui.hideLoading();
     const tip = boot.querySelector('.tip'); if (tip) tip.textContent = '';
     boot.onclick = () => location.reload();
   });
+  // In a normal tab Chrome keeps Ctrl+W for itself, and a forward roll can hit it: ask before
+  // throwing an active session away, and pause at once so nothing strikes while the browser asks.
+  window.addEventListener('beforeunload', (e) => {
+    if (!manned() || game.state === 'home') return;
+    if (game.state === 'playing') game.pause();
+    game.save();
+    e.preventDefault();
+    e.returnValue = '';
+  });
 }
 
 // --- film capture: ?capture=1&w=3840&h=2160&fps=60&seconds=45&server=http://localhost:5199 ---
