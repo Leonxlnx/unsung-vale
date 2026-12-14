@@ -841,8 +841,11 @@ export class Game {
     }
     if (e.type === 'splash' || e.type === 'stroke') {
       const y = (Number.isFinite(p.water) ? p.water : p.pos.y + 1.2) + 0.03, big = e.type === 'splash';
-      this.vfx.wave(p.pos.x, y, p.pos.z, { r0: 0.3, r1: big ? 3.2 : 1.6, life: big ? 0.9 : 1.1, strength: big ? 0.9 : 0.35, width: 0.14, color: [0.5, 0.6, 0.62] });
-      if (big) this.particles.burst(p.pos.x, y, p.pos.z, 26, { speed: 3 + Math.min(4, (e.speed ?? 3) * 0.3), life: 0.6, size: 0.05, color: [1.4, 1.6, 1.7], gravity: 12, drag: 0.6, up: 2.5 });
+      const fwd = big ? 0 : 0.38 * Math.min(1, (e.speed ?? 0) / 2), f = p.facing;
+      const wx = p.pos.x + f.x * fwd, wz = p.pos.z + f.z * fwd;
+      this.vfx.wave(wx, y, wz, { r0: 0.3, r1: big ? 3.2 : e.fast ? 2.0 : 1.7, life: big ? 0.9 : 1.15, strength: big ? 0.9 : e.fast ? 0.45 : 0.36, width: 0.14, color: [0.5, 0.6, 0.62] });
+      if (big) this.particles.burst(wx, y, wz, 26, { speed: 3 + Math.min(4, (e.speed ?? 3) * 0.3), life: 0.6, size: 0.05, color: [1.4, 1.6, 1.7], gravity: 12, drag: 0.6, up: 2.5 });
+      else if (e.fast) this.particles.burst(wx, y, wz, 6, { speed: 1.8, life: 0.38, size: 0.035, color: [1.3, 1.5, 1.6], gravity: 11, drag: 0.8, up: 1.4 });
     }
     if (e.type === 'hurt') {
       // The blow lands: time catches, sparks leave the armour, the view jolts.

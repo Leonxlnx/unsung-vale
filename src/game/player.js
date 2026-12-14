@@ -260,8 +260,11 @@ export class Player {
   _swim(dt, input, wish, wishLen, surface) {
     const T = TUNE, W = this.world;
     const fast = input.held.has('sprint') && wishLen > 0.5 && this.stamina > 1;
+    this.swimFast = fast;
     if (fast) { this.stamina = Math.max(0, this.stamina - T.swimCost * dt); this.staminaWait = 0.25; }
-    const top = (fast ? T.swimFast : T.swim) * wishLen;
+    // A subtle push-and-glide surge on the breaststroke pull, steady trim at a crawl.
+    const surge = !fast && wishLen > 0.1 ? 1 + 0.14 * Math.sin((this.stepPhase - 0.22) * Math.PI * 2) : 1;
+    const top = (fast ? T.swimFast : T.swim * surge) * wishLen;
     const k = Math.min(1, 5 * dt);
     this.vel.x += (wish.x * top - this.vel.x) * k; this.vel.z += (wish.z * top - this.vel.z) * k;
     if (wishLen > 0.05) { let d = Math.atan2(wish.x, wish.z) - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, 5 * dt); }
@@ -278,12 +281,18 @@ export class Player {
     this.speed = Math.hypot(this.vel.x, this.vel.z);
     if (this.speed > 0.2) this.moveDir.set(this.vel.x / this.speed, 0, this.vel.z / this.speed);
     this.viewY = this._viewY1 = this.pos.y;
-    // Strokes, for sound and ripples.
-    this.stepPhase += (0.5 + this.speed * 0.35) * dt;
-    if (this.stepPhase >= 1) { this.stepPhase -= 1; this.emit('stroke', { speed: this.speed }); }
+    // Strokes, for sound and ripples: slow calm sculling when still, a measured pull-and-glide
+    // breaststroke when cruising, and alternating left/right pulls at a sprint crawl.
+    const before = this.stepPhase;
+    const rate = fast ? 0.72 + (this.speed / T.swimFast) * 0.32 : 0.38 + Math.min(1, this.speed / T.swim) * 0.44;
+    this.stepPhase = (this.stepPhase + rate * dt) % 1;
+    if (this.speed > 0.45) {
+      const hit = (mark) => (before < mark && this.stepPhase >= mark) || (this.stepPhase < before && (before < mark || this.stepPhase >= mark));
+      if (fast ? (hit(0.22) || hit(0.72)) : hit(0.28)) this.emit('stroke', { speed: this.speed, fast });
+    }
     // Out: the ground under him is within standing depth, or he has risen clear of the water.
     const here = W.waterLevel(this.pos.x, this.pos.z);
-    if (here - g < T.swimDepth - 0.12 || this.pos.y > here - 0.25) { this.setState('move'); this.grounded = this.pos.y - g < 0.08; }
+    if (here - g < T.swimDepth - 0.12 || this.pos.y > here - 0.25) { this.swimFast = false; this.setState('move'); this.grounded = this.pos.y - g < 0.08; }
   }
 
   _integrate(dt) {
