@@ -225,6 +225,7 @@ export class UI {
   show(name) {
     for (const k of ['home', 'pause', 'settings', 'credits', 'journey']) this.el[k].classList.toggle('on', k === name);
     this.el.hud.classList.toggle('on', name === 'hud' || name === 'pause');
+    if (name === 'pause' || name === 'settings') this._syncFullscreen();
     if (name === 'home') { this.el.play.textContent = this.game.hasSave ? 'Continue' : 'Begin'; { const g = this.game, n = g.spires.filter((s) => s.tuned).length, st = this.root.querySelector('#home .stand'); st.textContent = g.hasSave ? `${n === g.spires.length ? 'Every spire sings' : `${n} of ${g.spires.length} spires sing`}  ·  ${this._time(g.playTime ?? 0)} in the Vale  ·  ${g.completion}%` : ''; st.hidden = !g.hasSave; } this.el.newGame.hidden = !this.game.hasSave; this.el.ending.classList.remove('on'); }
   }
 
@@ -677,7 +678,7 @@ export class UI {
     this.settings.set(key, v); this.apply(); this._renderSettings();
   }
   _syncFullscreen() {
-    const on = this.game.input.fullscreen;
+    const on = this.game.input.wantFullscreen;
     const pb = this.el.pause.querySelector('[data-act="fullscreen"]');
     if (pb) pb.textContent = on ? 'Exit full screen' : 'Full screen';
     const sb = this.el.tabBody.querySelector('[data-act="fullscreen"]');
@@ -692,7 +693,7 @@ export class UI {
     const row = (label, control, note = '') => `<div class="row"><div><label>${label}</label>${note ? `<small>${note}</small>` : ''}</div>${control}</div>`;
     let html = '';
     if (this.tab === 'graphics') {
-      const fs = this.game.input.fullscreen;
+      const fs = this.game.input.wantFullscreen;
       html = row('Full screen', `<button class="toggle ${fs ? 'on' : ''}" data-act="fullscreen" aria-pressed="${fs}"></button>`, 'Keeps Ctrl+W during play and Esc in menus (F11 or hold Esc to leave)')
         + row('Quality', seg('preset', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]), s.preset === 'custom' ? 'Custom' : '')
         + row('Frame rate to hold', seg('targetFps', [[0, 'Off'], [40, '40'], [50, '50'], [60, '60']]), 'Lowers the render resolution when needed, never the detail')

@@ -32,17 +32,28 @@ export class Input {
     this.sysMod = false;
     this._sysMods = new Set();
     this._restoreLock = false;
+    this._wantFullscreen = false;
+    this._resumeFullscreen = false;
+    this._fsPending = false;
+    this._lockAfterFs = false;
+    this._fromEsc = false;
+    this._sysAt = -1e9;
+    this._blurAt = -1e9;
     this._padPrev = [];
     this._dx = 0; this._dy = 0;
     this._down = new Set();
 
+    window.addEventListener('mousedown', () => { this._fromEsc = false; }, true);
     window.addEventListener('keydown', (e) => {
+      this._fromEsc = e.code === 'Escape';
       if (e.code === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         e.preventDefault();
         this.toggleFullscreen();
         return;
       }
       if (SYS_MOD_CODES.has(e.code)) {
+        this._sysAt = performance.now();
+        if (this.fullscreen) this._wantFullscreen = true;
         this._sysMods.add(e.code);
         if (!this.sysMod) {
           this.sysMod = true;
@@ -53,7 +64,14 @@ export class Input {
         return;
       }
       const mod = e.ctrlKey || e.altKey || e.metaKey;
-      if (this.fullscreen && e.code === 'Escape' && !mod) e.preventDefault();
+      const closeKey = e.code === 'KeyP' || e.code === 'KeyM' || e.code === 'KeyJ';
+      if (!mod && closeKey && !this.enabled && this._resumeFullscreen && !document.fullscreenElement) {
+        this.setFullscreen(true);
+      } else if (this.wantFullscreen && e.code === 'Escape' && !mod) {
+        e.preventDefault();
+      } else if (!mod && e.code !== 'Escape' && !closeKey && this.enabled && !this.puppet && !this.locked) {
+        this.lockPointer();
+      }
       // When the mouse cursor is visible, leave all Ctrl/Alt/Cmd shortcuts to the browser and OS.
       if (!this.locked) {
         if (mod) return;
@@ -70,21 +88,37 @@ export class Input {
     });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
-      if (this._sysMods.delete(e.code) && !this._sysMods.size && this.sysMod) {
+      const had = this._sysMods.delete(e.code);
+      if ((had && !this._sysMods.size && this.sysMod) || SYS_MOD_CODES.has(e.code)) {
+        const wasSys = this.sysMod;
         this.sysMod = false;
         const restore = this._restoreLock;
         this._restoreLock = false;
-        if (restore && this.enabled && document.hasFocus()) this.lockPointer();
-        this._syncKeyboardLock();
+        if (wasSys && restore && this.enabled && document.hasFocus()) this.lockPointer();
+        if (document.hasFocus()) this._syncKeyboardLock();
       }
     });
     window.addEventListener('blur', () => {
+      this._blurAt = performance.now();
+      if (this.fullscreen) this._wantFullscreen = true;
       this.sysMod = false; this._restoreLock = false; this._sysMods.clear();
       this.keys.clear(); this._down.clear(); this._dx = this._dy = 0;
     });
+    window.addEventListener('focus', () => {
+      this._syncKeyboardLock();
+      setTimeout(() => {
+        if (document.hasFocus()) {
+          if (!this.sysMod) { this._blurAt = -1e9; this._sysAt = -1e9; }
+          this._syncKeyboardLock();
+        }
+      }, 80);
+    });
     canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
-      if (document.pointerLockElement !== canvas) { this.lockPointer(); return; }
+      if (document.pointerLockElement !== canvas || (this._resumeFullscreen && !document.fullscreenElement)) {
+        this.lockPointer();
+        return;
+      }
       if (e.button === 0) this._down.add('attack');
       if (e.button === 2) this._down.add('heavy');
     });
@@ -101,7 +135,23 @@ export class Input {
       this._skipMove = 2; this._dx = 0; this._dy = 0;
       this._syncKeyboardLock();
     });
-    document.addEventListener('fullscreenchange', () => this._syncKeyboardLock());
+    document.addEventListener('fullscreenchange', () => {
+      const now = performance.now();
+      if (document.fullscreenElement) {
+        this._wantFullscreen = true;
+        this._resumeFullscreen = false;
+      } else {
+        const focusLoss = !document.hasFocus() || document.hidden || this.sysMod
+          || now - this._sysAt < 1000 || now - this._blurAt < 1000;
+        if (this._wantFullscreen && focusLoss) {
+          this._resumeFullscreen = true;
+        } else {
+          this._wantFullscreen = false;
+          this._resumeFullscreen = false;
+        }
+      }
+      this._syncKeyboardLock();
+    });
     canvas.addEventListener('wheel', (e) => { this._wheel = (this._wheel ?? 0) + Math.sign(e.deltaY); }, { passive: true });
   }
 
@@ -115,29 +165,99 @@ export class Input {
 
   // Raw mouse counts where the browser offers them: the view then turns exactly as far as
   // the hand moves, without the operating system's pointer acceleration on top.
-  lockPointer() {
-    if (document.pointerLockElement === this.canvas) return;
+  _rawLockPointer() {
+    if (document.pointerLockElement === this.canvas) return Promise.resolve();
     let p;
-    try { p = this.canvas.requestPointerLock?.({ unadjustedMovement: true }); } catch { p = null; }
-    if (p?.catch) p.catch(() => this.canvas.requestPointerLock?.()?.catch?.(() => {}));
-    else if (!p) this.canvas.requestPointerLock?.();
+    if (this._rawMove !== false) {
+      try { p = this.canvas.requestPointerLock?.({ unadjustedMovement: true }); } catch { this._rawMove = false; p = null; }
+    }
+    if (p?.then) {
+      return p.then(() => { this._rawMove = true; }, (err) => {
+        if (err?.name === 'NotSupportedError') this._rawMove = false;
+        return this.canvas.requestPointerLock?.()?.catch?.(() => {});
+      });
+    }
+    if (!p) return Promise.resolve(this.canvas.requestPointerLock?.()?.catch?.(() => {}));
+    return Promise.resolve();
+  }
+  lockPointer() {
+    if (this._resumeFullscreen && !document.fullscreenElement) {
+      if (!this._fromEsc) this.setFullscreen(true, true);
+      return;
+    }
+    if (this._fsPending) {
+      this._lockAfterFs = true;
+      return;
+    }
+    this._rawLockPointer();
   }
   unlockPointer() { if (document.pointerLockElement) document.exitPointerLock(); }
   get locked() { return document.pointerLockElement === this.canvas; }
 
   get fullscreen() { return !!document.fullscreenElement; }
-  setFullscreen(on) {
-    if (on && !document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.()?.then?.(() => {
-        if (this.enabled) this.lockPointer();
-        this._syncKeyboardLock();
-      })?.catch?.(() => {});
-    } else if (!on && document.fullscreenElement) {
+  get wantFullscreen() { return this.fullscreen || this._resumeFullscreen; }
+  setFullscreen(on, lock = false) {
+    if (on) {
+      this._wantFullscreen = true;
+      if (lock) this._lockAfterFs = true;
+      if (!document.fullscreenElement) {
+        if (this._fsPending) return;
+        const enterFs = () => {
+          const p = document.documentElement.requestFullscreen?.();
+          if (p?.then) {
+            this._fsPending = true;
+            p.then(() => {
+              this._fsPending = false;
+              this._resumeFullscreen = false;
+              const shouldLock = this._lockAfterFs || this.enabled;
+              this._lockAfterFs = false;
+              if (shouldLock && !this.locked) this._rawLockPointer();
+              this._syncKeyboardLock();
+            }).catch(() => {
+              this._fsPending = false;
+              const shouldLock = this._lockAfterFs || this.enabled;
+              this._lockAfterFs = false;
+              if (shouldLock && !this._resumeFullscreen && !this.locked) this._rawLockPointer();
+            });
+          }
+        };
+        // If an X11 pointer grab is already active, yield it before _NET_WM_STATE_FULLSCREEN so
+        // the window manager does not drop focus mid-resize. Otherwise, when resuming from a menu,
+        // request pointer lock before requestFullscreen() consumes transient userActivation.
+        if (this.locked) {
+          this._lockAfterFs = true;
+          this.unlockPointer();
+          enterFs();
+        } else if (this._lockAfterFs || this.enabled) {
+          if (this._rawMove === undefined) {
+            this._fsPending = true;
+            this._rawLockPointer().finally(() => { this._fsPending = false; enterFs(); });
+          } else {
+            this._rawLockPointer();
+            enterFs();
+          }
+        } else {
+          enterFs();
+        }
+      } else {
+        this._resumeFullscreen = false;
+        if (this._lockAfterFs) {
+          this._lockAfterFs = false;
+          this._rawLockPointer();
+        }
+      }
+    } else {
+      const hadPending = this._resumeFullscreen;
+      this._wantFullscreen = false;
+      this._resumeFullscreen = false;
+      this._fsPending = false;
+      this._lockAfterFs = false;
       navigator.keyboard?.unlock?.();
-      document.exitFullscreen?.()?.catch?.(() => {});
+      if (document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {});
+      else if (hadPending) document.dispatchEvent(new Event('fullscreenchange'));
     }
   }
-  toggleFullscreen() { this.setFullscreen(!this.fullscreen); }
+  toggleFullscreen() { this.setFullscreen(!this.wantFullscreen); }
 
   // Call once per frame before game logic.
   update() {
