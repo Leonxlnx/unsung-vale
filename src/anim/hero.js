@@ -377,6 +377,8 @@ export class Hero {
     this.rideK = (this.rideK ?? 0) + ((riding ? 1 : 0) - (this.rideK ?? 0)) * Math.min(1, (riding ? 7 : 5) * dt);
     const ride = ease(clamp01(this.rideK));
     this.swimK += ((swimming ? 1 : 0) - this.swimK) * Math.min(1, 6 * dt);
+    this.swimMoveK = (this.swimMoveK ?? 0) + ((swimming ? sstep(0.18, 1.35, speed) : 0) - (this.swimMoveK ?? 0)) * Math.min(1, 5.5 * dt);
+    this.swimFastK = (this.swimFastK ?? 0) + ((swimming && (p.swimFast || p.sprinting) && speed > 2.2 ? 1 : 0) - (this.swimFastK ?? 0)) * Math.min(1, 5.5 * dt);
     // Drawn while there is something to fight (and for a few breaths after), or a use for it.
     const plunging = p.state === 'plunge';
     this.plungeK = (this.plungeK ?? 0) + ((plunging ? 1 : 0) - (this.plungeK ?? 0)) * Math.min(1, 14 * dt);
@@ -384,6 +386,7 @@ export class Hero {
     if (threat || p.state === 'attack' || plunging) this.drawnHold = 4;
     if (riding) this.drawnHold = Math.max(this.drawnHold, 1.2);
     this.drawnHold = Math.max(0, this.drawnHold - dt);
+    if (swimming && !this.sheathed) this._sheathe();
     const wantDrawn = !swimming && (this.drawnHold > 0 || (this.kneel ?? 0) > 0.3 || tuning > 0);
     if (wantDrawn && this.sheathed && this.uInit) this._draw();
     this.armFree += ((this.sheathed ? 1 : 0) - this.armFree) * Math.min(1, 8 * dt);
@@ -496,35 +499,64 @@ export class Hero {
     // --- arms (the right one is placed by the sword further down) ---
     const swing = Math.cos(ph);
     // Left arm: opposite to the left leg, elbow closing as it comes forward.
+    const landArm = 1 - sw;
     const laSwing = lerp(0.38, 0.8, runK) * swing * g, laBend = lerp(0.28 + 0.2 * Math.max(0, -swing), 1.25 + 0.3 * Math.max(0, -swing), runK) * g + 0.22 * (1 - g);
-    R.rot('UpperArm.L', 0.04, 0, -0.66 + 0.1 * runK * g);
-    R.rot('UpperArm.L', laSwing + A.la[0] - 0.25 * fight * (1 - g), 0, A.la[1] + 0.1 * fight * (1 - g));
-    // The elbow is a hinge square to the arm: it closes forward.
-    R.rotAxis('LowerArm.L', -0.64, -0.77, 0, laBend + A.la[2] + 0.5 * fight * (1 - g));
-    R.rot('Hand.L', 0, 0, -0.1);
-    R.rot('Shoulder.L', 0, -laSwing * 0.12, 0); R.rot('Shoulder.R', 0, -laSwing * 0.12, 0);
-    R.rot('UpperArm.R', 0.05, 0, 0.6);        // a sensible start for the solver
-    if (this.armFree > 0.01) {
-      // Sword away: the right arm swings like the left, in step with the other leg.
-      const f = this.armFree, bendR = lerp(0.28 + 0.2 * Math.max(0, swing), 1.25 + 0.3 * Math.max(0, swing), runK) * g + 0.22 * (1 - g);
-      R.rot('UpperArm.R', -0.01 * f, 0, (0.06 - 0.1 * runK * g) * f);
-      R.rot('UpperArm.R', -laSwing * f, 0, 0);
-      R.rotAxis('LowerArm.R', -0.64, 0.77, 0, bendR * f);
-      R.rot('Hand.R', 0, 0, 0.1 * f);
+    if (landArm > 0.001) {
+      R.rot('UpperArm.L', 0.04, 0, -0.66 + 0.1 * runK * g, landArm);
+      R.rot('UpperArm.L', laSwing + A.la[0] - 0.25 * fight * (1 - g), 0, A.la[1] + 0.1 * fight * (1 - g), landArm);
+      // The elbow is a hinge square to the arm: it closes forward.
+      R.rotAxis('LowerArm.L', -0.64, -0.77, 0, (laBend + A.la[2] + 0.5 * fight * (1 - g)) * landArm);
+      R.rot('Hand.L', 0, 0, -0.1, landArm);
+      R.rot('Shoulder.L', 0, -laSwing * 0.12, 0, landArm); R.rot('Shoulder.R', 0, -laSwing * 0.12, 0, landArm);
+      R.rot('UpperArm.R', 0.05, 0, 0.6, landArm);        // a sensible start for the solver
+      if (this.armFree > 0.01) {
+        // Sword away: the right arm swings like the left, in step with the other leg.
+        const f = this.armFree * landArm, bendR = lerp(0.28 + 0.2 * Math.max(0, swing), 1.25 + 0.3 * Math.max(0, swing), runK) * g + 0.22 * (1 - g);
+        R.rot('UpperArm.R', -0.01 * f, 0, (0.06 - 0.1 * runK * g) * f);
+        R.rot('UpperArm.R', -laSwing * f, 0, 0);
+        R.rotAxis('LowerArm.R', -0.64, 0.77, 0, bendR * f);
+        R.rot('Hand.R', 0, 0, 0.1 * f);
+      }
     }
     if (sw > 0.01) {
-      // Swimming: the body lies along the water, the head up; a breaststroke with the arms
-      // and an easy kick behind.
-      const ph2 = p.stepPhase * TAU, reach = 0.5 + 0.5 * Math.cos(ph2), pull = Math.max(0, Math.sin(ph2));
-      R.rot('Hips', 1.22 * sw, 0, 0.05 * Math.sin(ph2) * sw); R.rot('Spine', -0.12 * sw); R.rot('Chest', -0.16 * sw);
-      R.rot('Neck', -0.45 * sw); R.rot('Head', -0.5 * sw);
+      // Three swimming regimes blended seamlessly:
+      // 1) Idle: upright water-treading with shoulders at the surface and calm sculling below it.
+      // 2) Cruise: a wide, gliding breaststroke with gentle chest rise and a coordinated frog kick.
+      // 3) Sprint: an athletic front crawl with natural torso/shoulder roll and a 4-beat flutter kick.
+      const m = ease(clamp01(this.swimMoveK)), f = ease(clamp01(this.swimFastK));
+      const u = p.stepPhase, ph2 = u * TAU;
+      const turn = Math.max(-1, Math.min(1, this.yawVel / 3.2)) * m;
+      const breathe = Math.pow(Math.sin(Math.PI * clamp01((u - 0.14) / 0.50)), 1.3);
+      const crawlRoll = -0.22 * Math.sin(ph2), crawlYaw = -0.07 * Math.cos(ph2);
+      const hipP = lerp(0.26, lerp(1.18 - 0.09 * breathe, 1.23, f), m);
+      const spP = lerp(0.04, lerp(-0.08 - 0.05 * breathe, -0.08, f), m);
+      const chP = lerp(0.04, lerp(-0.12 - 0.06 * breathe, -0.10, f), m);
+      const roll = lerp(0.025 * Math.sin(ph2), lerp(0.02 * Math.sin(ph2), crawlRoll, f), m);
+      R.rot('Hips', hipP * sw, crawlYaw * 0.4 * f * m * sw, (roll * 0.45 - turn * 0.14) * sw);
+      R.rot('Spine', spP * sw, (turn * 0.10 + crawlYaw * 0.3 * f * m) * sw, roll * 0.30 * sw);
+      R.rot('Chest', chP * sw, (turn * 0.12 + crawlYaw * 0.3 * f * m) * sw, roll * 0.45 * sw);
+      const nkP = lerp(-0.14, lerp(-0.44 - 0.02 * breathe, -0.46, f), m);
+      const hdP = lerp(-0.14, lerp(-0.46 - 0.02 * breathe, -0.44, f), m);
+      R.rot('Neck', nkP * sw, -crawlYaw * 0.4 * f * m * sw, -roll * 0.25 * sw);
+      R.rot('Head', hdP * sw, 0.09 * Math.sin(ph2) * f * m * sw, -roll * 0.35 * sw);
+      const chamber = sstep(0.44, 0.70, u) * (1 - sstep(0.72, 0.91, u));
+      const whipSpread = Math.sin(Math.PI * clamp01((u - 0.48) / 0.45));
       for (const [s, sg] of [['L', 1], ['R', -1]]) {
-        R.rot(`UpperArm.${s}`, -(1.5 + 0.9 * reach) * sw, 0, sg * (0.25 + 0.9 * pull) * sw);
-        R.rotAxis(`LowerArm.${s}`, -0.64, -0.77 * sg, 0, (0.25 + 0.9 * pull * (1 - reach)) * sw);
-        const kick = Math.sin(ph2 * 2 + (sg > 0 ? 0 : Math.PI));
-        R.rot(`UpperLeg.${s}`, (-0.12 + 0.22 * kick) * sw, 0, sg * 0.05 * sw); R.rot(`LowerLeg.${s}`, (0.3 + 0.25 * kick) * sw); R.rot(`Foot.${s}`, 0.6 * sw);
+        const tr = Math.sin(ph2 + (sg > 0 ? 0 : Math.PI));
+        const hX0 = -0.36 + 0.22 * tr, hY0 = 0, hZ0 = sg * 0.08, kX0 = 0.62 - 0.20 * tr, fX0 = 0.34 + 0.14 * tr;
+        const hX1 = 0.05 - 0.74 * chamber, hY1 = sg * 0.32 * chamber, hZ1 = sg * (0.03 + 0.32 * whipSpread);
+        const kX1 = 0.08 + 1.26 * chamber, fX1 = 0.64 - 0.90 * chamber;
+        const kPh = ph2 * 2 + (sg > 0 ? 0 : Math.PI);
+        const hX2 = 0.02 + 0.26 * Math.sin(kPh), hY2 = 0, hZ2 = sg * 0.04;
+        const kX2 = 0.14 + 0.34 * Math.max(0, Math.sin(kPh - 0.85)), fX2 = 0.56 + 0.18 * Math.sin(kPh - 1.15);
+        R.rot(`UpperLeg.${s}`, lerp(hX0, lerp(hX1, hX2, f), m) * sw, lerp(hY0, lerp(hY1, hY2, f), m) * sw, lerp(hZ0, lerp(hZ1, hZ2, f), m) * sw);
+        R.rot(`LowerLeg.${s}`, lerp(kX0, lerp(kX1, kX2, f), m) * sw);
+        R.rot(`Foot.${s}`, lerp(fX0, lerp(fX1, fX2, f), m) * sw);
       }
-      pelY += 0.03 * Math.sin(ph2) * sw;
+      const pelIdle = -0.27 + 0.018 * Math.sin(ph2);
+      const pelBreast = -0.025 + 0.026 * breathe - 0.012 * Math.cos(ph2);
+      const pelCrawl = -0.02 + 0.012 * Math.sin(ph2 * 2);
+      pelY += lerp(pelIdle, lerp(pelBreast, pelCrawl, f), m) * sw;
     }
 
     if (ride > 0.001) {
@@ -585,7 +617,7 @@ if (this.hurtK > 0.01) {
     const feet = this.feet, bodyYawW = p.yaw + spinYaw, cb = Math.cos(bodyYawW), sb = Math.sin(bodyYawW);
     const toWorld = (x, y, z, out) => out.set(p.pos.x + x * cb + z * sb, PY + y, p.pos.z - x * sb + z * cb);
     const stand = (s) => { const a = STAND[s], b = FIGHT[s], c = A[s], k = KNEEL[s], w = A.w, f = fight * (1 - g); return [lerp(lerp(lerp(a[0], b[0], f), c[0], w), k[0], kn), lerp(lerp(lerp(a[1], b[1], f), c[1], w), k[1], kn), lerp(lerp(lerp(a[2], b[2], f), c[2], w), k[2], kn), c[3] * w]; };
-    const air = this.airBlend, rising = clamp01(p.vel.y / 6), lockW = Math.max(A.lock, air);       // how far the feet are carried with the body (a leap, a turn)
+    const air = this.airBlend, rising = clamp01(p.vel.y / 6), lockW = Math.max(A.lock, air, sw);       // how far the feet are carried with the body (a leap, a turn, swimming)
     const order = ['L', 'R'];
     const ankles = {};
     for (const s of order) {
@@ -653,7 +685,7 @@ if (this.hurtK > 0.01) {
         const top = a.pos.y + Math.sqrt(Math.max(0.04, reach * reach - horiz * horiz));
         need = Math.max(need, PY + HIP_Y + pelY - top);
       }
-      need = Math.min(0.4, need) * (1 - g * 0.85) * (1 - air);
+      need = Math.min(0.4, need) * (1 - g * 0.85) * (1 - air) * (1 - sw);
       this.pelDrop += (need - this.pelDrop) * Math.min(1, 20 * dt);
       pelY -= this.pelDrop;
     }
@@ -728,14 +760,71 @@ if (this.hurtK > 0.01) {
       this.root.updateMatrixWorld(true);
     }
 
+    // --- swimming arms: two-bone IK along water-relative scull, breaststroke & crawl paths ---
+    if (sw > 0.01) {
+      const m = ease(clamp01(this.swimMoveK)), f = ease(clamp01(this.swimFastK));
+      const u = p.stepPhase, ph2 = u * TAU;
+      const surfY = Math.max(0.75, Math.min(1.45, Number.isFinite(p.water) ? p.water - PY : TUNE.swimDepth));
+      const bs = clamp01((u - 0.14) / 0.72);
+      const pullBack = bs < 0.58 ? sstep(0, 0.58, bs) : 1 - sstep(0.58, 1, bs);
+      const outSweep = Math.pow(Math.sin(Math.PI * clamp01(bs / 0.62)), 1.05);
+      const tuckIn = Math.sin(Math.PI * clamp01((bs - 0.45) / 0.55));
+      for (const [s, sg] of [['L', 1], ['R', -1]]) {
+        // 1) Idle sculling below the surface
+        const aPh = ph2 + (sg > 0 ? 0 : 0.7), sa = Math.sin(aPh), ca = Math.cos(aPh);
+        const wx0 = sg * (0.28 + 0.13 * sa), wy0 = -0.17 + 0.025 * ca, wz0 = 0.38 - 0.05 * Math.abs(sa);
+        const px0 = sg * 0.85, py0 = -0.32, pz0 = -0.35;
+        // 2) Wide, shallow out-sweep into chest tuck & forward glide (reads clearly from 3rd-person cam)
+        const wx1 = sg * (0.09 + 0.50 * outSweep + 0.03 * tuckIn);
+        const wy1 = -0.09 - 0.14 * Math.pow(Math.sin(Math.PI * bs), 1.4);
+        const wz1 = 0.93 - 0.58 * pullBack;
+        const px1 = sg * (0.90 - 0.32 * tuckIn), py1 = 0.16 - 0.48 * tuckIn, pz1 = -0.25;
+        // 3) Alternating front crawl with deep pull to hip and open high-elbow recovery arc
+        const v = (u + (sg > 0 ? 0 : 0.5)) % 1;
+        let wx2, wy2, wz2, rec = 0;
+        if (v < 0.16) {
+          const k = sstep(0, 0.16, v);
+          wx2 = sg * 0.18; wy2 = lerp(-0.04, -0.12, k); wz2 = lerp(0.86, 0.95, k);
+        } else if (v < 0.58) {
+          const k = (v - 0.16) / 0.42;
+          wx2 = sg * (0.18 + 0.08 * Math.sin(Math.PI * k)); wy2 = -0.12 - 0.22 * Math.sin(Math.PI * k); wz2 = lerp(0.95, 0.04, ease(k));
+        } else {
+          const k = (v - 0.58) / 0.42; rec = Math.sin(Math.PI * k);
+          wx2 = sg * (0.20 + 0.22 * rec); wy2 = lerp(-0.10, -0.04, k) + 0.12 * rec; wz2 = lerp(0.04, 0.86, ease(k));
+        }
+        const px2 = sg * (0.85 - 0.15 * rec), py2 = 0.15 + 0.75 * rec, pz2 = -0.20 + 0.08 * rec;
+        const wx = lerp(wx0, lerp(wx1, wx2, f), m), wy = surfY + lerp(wy0, lerp(wy1, wy2, f), m), wz = lerp(wz0, lerp(wz1, wz2, f), m);
+        const px = lerp(px0, lerp(px1, px2, f), m), py = lerp(py0, lerp(py1, py2, f), m), pz = lerp(pz0, lerp(pz1, pz2, f), m);
+        toWorld(wx, wy, wz, _v1);
+        _v2.set(px * cb + pz * sb, py, -px * sb + pz * cb);
+        R.ik(`UpperArm.${s}`, `LowerArm.${s}`, `Hand.${s}`, _v1, _v2, sw);
+      }
+      this.root.updateMatrixWorld(true);
+    }
+
     // --- cloth ---
     const cols = this.cloth.colliders; cols.length = 0;
     const wp = (name, v) => { const b = R.get(name); return b ? b.getWorldPosition(v) : null; };
     const hp = wp('Hips', new THREE.Vector3()), cp = wp('Chest', new THREE.Vector3());
-    if (hp && cp) cols.push({ a: hp.clone().add(new THREE.Vector3(0, -0.45, 0)), b: cp.clone().add(new THREE.Vector3(0, 0.25, 0)), r: 0.21 });
+    if (hp && cp) {
+      // Follow the actual Hips->Chest axis and nudge the capsule slightly toward the dorsal back
+      // plate when afloat so the cape clears the armour in both upright treading and prone glide.
+      const ax = _v0.subVectors(cp, hp).normalize();
+      const dorsal = _v1.set(0, 0, -0.04 * sw).applyQuaternion(this.uQ);
+      cols.push({
+        a: hp.clone().addScaledVector(ax, -0.42).add(dorsal),
+        b: cp.clone().addScaledVector(ax, 0.24).add(dorsal),
+        r: 0.21 + 0.03 * sw,
+      });
+    }
     for (const s of ['L', 'R']) { const a = wp(`UpperLeg.${s}`, new THREE.Vector3()), b = wp(`Foot.${s}`, new THREE.Vector3()); if (a && b) cols.push({ a, b, r: 0.12 }); }
-    // A light breeze from the valley, plus the air the hero moves through.
-    this.cloth.wind.set(0.28 + Math.sin(t * 0.7) * 0.14 - p.vel.x * 0.05, 0, 0.14 - p.vel.z * 0.05);
+    // A light breeze from the valley, or the current of his wake when afloat.
+    const swimMove = ease(clamp01(this.swimMoveK));
+    this.cloth.water = sw > 0.01 && Number.isFinite(p.water) ? { level: p.water, weight: sw, move: swimMove } : null;
+    const airWx = 0.28 + Math.sin(t * 0.7) * 0.14 - p.vel.x * 0.05, airWz = 0.14 - p.vel.z * 0.05;
+    const wake = 0.22 + swimMove * 0.55 + speed * 0.42, rip = (0.10 + 0.14 * swimMove) * Math.sin(t * 2.2);
+    const swimWx = -sy * wake + cy * rip - p.vel.x * 0.18, swimWz = -cy * wake - sy * rip - p.vel.z * 0.18;
+    this.cloth.wind.set(lerp(airWx, swimWx, sw), 0, lerp(airWz, swimWz, sw));
     this.cloth.update(dt, t);
     this.root.updateMatrixWorld(true);
 

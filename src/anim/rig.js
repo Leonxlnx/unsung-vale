@@ -136,6 +136,7 @@ export class SpringChains {
       this.state.set(b, { len: Math.max(0.03, len), axis, tail: new THREE.Vector3(), prev: new THREE.Vector3(), init: false });
     }
     this.wind = new THREE.Vector3();
+    this.water = null;       // { level, weight }: floats submerged cloth near the surface
     this.colliders = [];     // { a: Vector3, b: Vector3, r } capsules in world space
   }
 
@@ -144,9 +145,10 @@ export class SpringChains {
   reset() { for (const s of this.state.values()) s.init = false; }
 
   update(dt, time) {
-    const o = this.opts;
+    const o = this.opts, w = this.water;
     dt = Math.min(dt, 1 / 30);
-    for (const chain of this.chains) for (const b of chain) {
+    for (const chain of this.chains) for (let i = 0; i < chain.length; i++) {
+      const b = chain[i];
       const s = this.state.get(b), bone = b.bone, parent = bone.parent;
       parent.updateWorldMatrix(false, false);
       // Rest orientation this frame given where the parent is now.
@@ -155,11 +157,16 @@ export class SpringChains {
       const restQ = pq.clone().multiply(b.restLocal);
       const restDir = s.axis.clone().applyQuaternion(restQ).normalize();
       if (!s.init) { s.tail.copy(head).addScaledVector(restDir, s.len); s.prev.copy(s.tail); s.init = true; }
-      const vel = _v2.copy(s.tail).sub(s.prev).multiplyScalar(1 - o.drag);
+      const moveW = w?.move ?? 1;
+      const floatY = w ? Math.min(w.level - 0.025 - i * 0.010, head.y - 0.012 - 0.028 * (1 - moveW)) : -1e9;
+      const sub = w ? w.weight * Math.max(0, Math.min(1, (w.level + 0.08 - s.tail.y) / 0.24)) : 0;
+      const drag = o.drag + (0.54 - o.drag) * sub;
+      const vel = _v2.copy(s.tail).sub(s.prev).multiplyScalar(1 - drag);
       s.prev.copy(s.tail);
       s.tail.add(vel);
-      s.tail.addScaledVector(restDir, o.stiffness * dt);
-      s.tail.y -= o.gravity * dt * dt * 6;
+      s.tail.addScaledVector(restDir, o.stiffness * (1 - 0.45 * sub) * dt);
+      s.tail.y -= o.gravity * (1 - (0.62 + 0.32 * moveW) * sub) * dt * dt * 6;
+      if (sub > 0 && s.tail.y < floatY) s.tail.y += (floatY - s.tail.y) * Math.min(1, 11 * dt * sub);
       const gust = 0.6 + 0.4 * Math.sin(time * 2.1 + head.x * 0.7) + 0.25 * Math.sin(time * 5.3 + head.z);
       s.tail.addScaledVector(this.wind, dt * gust);
       // Keep the cloth outside the body.
