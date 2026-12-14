@@ -195,6 +195,15 @@ export class UI {
       if (t.type === 'range') { this.settings.set(t.dataset.key, Number(t.value)); t.nextElementSibling.textContent = this._fmt(t.dataset.key, Number(t.value)); this.apply(); }
     });
     document.addEventListener('fullscreenchange', () => this._syncFullscreen());
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Escape' || e.repeat) return;
+      if (this.el.settings.classList.contains('on') || this.el.credits.classList.contains('on')) {
+        e.preventDefault();
+        game.input._down.delete('pause');
+        this.onSound?.('ui_click');
+        this.show(this.returnTo);
+      }
+    });
     // The map: point at a court to read it, click one to ride there from a pylon.
     this.el.chart.addEventListener('mousemove', (e) => this._mapHover(e));
     this.el.chart.addEventListener('mouseleave', () => { this._hover = null; this.el.tip.classList.remove('on'); });
@@ -684,7 +693,7 @@ export class UI {
     let html = '';
     if (this.tab === 'graphics') {
       const fs = this.game.input.fullscreen;
-      html = row('Full screen', `<button class="toggle ${fs ? 'on' : ''}" data-act="fullscreen" aria-pressed="${fs}"></button>`, 'Captures browser shortcuts such as Ctrl+W during play')
+      html = row('Full screen', `<button class="toggle ${fs ? 'on' : ''}" data-act="fullscreen" aria-pressed="${fs}"></button>`, 'Keeps Ctrl+W and Esc inside the game (F11 or hold Esc to leave)')
         + row('Quality', seg('preset', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]), s.preset === 'custom' ? 'Custom' : '')
         + row('Frame rate to hold', seg('targetFps', [[0, 'Off'], [40, '40'], [50, '50'], [60, '60']]), 'Lowers the render resolution when needed, never the detail')
         + row('Render scale', slider('renderScale', 0.4, 1, 0.01), s.targetFps ? 'The most the game will use' : 'Lower is faster; the image is sharpened back up')

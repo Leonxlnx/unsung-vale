@@ -6,9 +6,9 @@ const DEFAULT_KEYS = {
   sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'], dodge: ['ControlLeft', 'AltLeft', 'KeyC'],
   interact: ['KeyE'], lock: ['KeyQ', 'Tab'], walk: ['KeyX'], pulse: ['KeyF'], pause: ['Escape', 'KeyP'], photo: ['KeyH'], map: ['KeyM'], journal: ['KeyJ'], heal: ['KeyR'],
 };
-// In full screen Chromium lets the page claim Ctrl+W and other reserved chords so a forward
-// roll (Ctrl + W) cannot close the tab in the middle of a fight.
-const LOCKED_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyT', 'KeyN', 'Tab'];
+// In full screen Chromium lets the page claim Ctrl+W, Esc and other reserved keys so a
+// forward roll (Ctrl + W) cannot close the tab and Esc closes menus without leaving full screen.
+const LOCKED_KEYS = ['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyT', 'KeyN', 'Tab'];
 const GAME_CODES = new Set([...Object.values(DEFAULT_KEYS).flat(), ...LOCKED_KEYS]);
 
 export class Input {
@@ -30,8 +30,9 @@ export class Input {
 
     window.addEventListener('keydown', (e) => {
       if (e.code === 'F11') { e.preventDefault(); this.toggleFullscreen(); return; }
-      if (this.enabled && (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ControlLeft', 'AltLeft'].includes(e.code)
-        || ((e.ctrlKey || e.metaKey) && GAME_CODES.has(e.code)))) {
+      if ((this.enabled && ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ControlLeft', 'AltLeft'].includes(e.code))
+        || (this.fullscreen && e.code === 'Escape')
+        || ((this.enabled || this.fullscreen) && (e.ctrlKey || e.metaKey) && GAME_CODES.has(e.code))) {
         e.preventDefault();
       }
       if (e.repeat) return;
