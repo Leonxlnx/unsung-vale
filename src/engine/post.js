@@ -256,22 +256,33 @@ void main() {
 
 // Scalable ambient obscurance (after McGuire et al.), at half resolution. Normals are
 // rebuilt from depth, samples follow a rotated spiral, and TAA averages the noise away.
+// Depth is fetched by integer texel index and reconstructed at that texel's own centre: the
+// half-resolution fragment UV sits right on the boundary between four nearest-filtered depth
+// texels, where tiny interpolation drift would otherwise pick the same depth twice and bend
+// the reconstructed normal into horizontal bands.
 const AO_PASS = /* glsl */ `
 ${COMMON}
 ${DEPTH_GLSL}
 uniform sampler2D uDepth;
-uniform vec2 uTexel;
 uniform float uProjScale;
 uniform float uFrame;
 uniform float uRadius;
 const int N = 10;
-vec3 vpos(vec2 uv) { float d = textureLod(uDepth, uv, 0.0).r; return viewPosFromDepth(uv, isSky(d) ? 1e-6 : d); }
+vec3 vpos(ivec2 q, ivec2 sz, vec2 invSz) {
+  q = clamp(q, ivec2(0), sz - 1);
+  float d = texelFetch(uDepth, q, 0).r;
+  return viewPosFromDepth((vec2(q) + 0.5) * invSz, isSky(d) ? 1e-6 : d);
+}
 void main() {
-  float d = textureLod(uDepth, vUv, 0.0).r;
+  ivec2 sz = textureSize(uDepth, 0);
+  vec2 invSz = 1.0 / vec2(sz);
+  ivec2 p = min(ivec2(gl_FragCoord.xy) * 2, sz - 1);
+  float d = texelFetch(uDepth, p, 0).r;
   if (isSky(d)) { outColor = vec4(1.0); return; }
-  vec3 P = viewPosFromDepth(vUv, d);
-  vec3 r = vpos(vUv + vec2(uTexel.x, 0.0)) - P, l = P - vpos(vUv - vec2(uTexel.x, 0.0));
-  vec3 u = vpos(vUv + vec2(0.0, uTexel.y)) - P, dn = P - vpos(vUv - vec2(0.0, uTexel.y));
+  vec2 pc = vec2(p) + 0.5;
+  vec3 P = viewPosFromDepth(pc * invSz, d);
+  vec3 r = vpos(p + ivec2(1, 0), sz, invSz) - P, l = P - vpos(p - ivec2(1, 0), sz, invSz);
+  vec3 u = vpos(p + ivec2(0, 1), sz, invSz) - P, dn = P - vpos(p - ivec2(0, 1), sz, invSz);
   vec3 dx = abs(r.z) < abs(l.z) ? r : l, dy = abs(u.z) < abs(dn.z) ? u : dn;
   vec3 n = normalize(cross(dx, dy));
   float dist = -P.z;
@@ -284,7 +295,7 @@ void main() {
   for (int i = 0; i < N; i++) {
     float a = (float(i) + 0.5) / float(N);
     float ang = a * 43.98 + phi;
-    vec3 Q = vpos(vUv + vec2(cos(ang), sin(ang)) * a * rpx * uTexel);
+    vec3 Q = vpos(ivec2(floor(pc + vec2(cos(ang), sin(ang)) * (a * rpx))), sz, invSz);
     vec3 v = Q - P;
     float vv = dot(v, v), vn = dot(v, n);
     float f = max(R2 - vv, 0.0);
@@ -299,13 +310,12 @@ export class AoPass {
     this.pipe = pipe; this.enabled = true; this.radius = 1.3;
     this.pass = new FullscreenPass({
       fragment: AO_PASS, defines: pipe.depthDefines,
-      uniforms: { ...pipe.camUniforms, uDepth: { value: null }, uTexel: { value: new THREE.Vector2() }, uProjScale: { value: 1 }, uFrame: pipe.globals.uFrame, uRadius: { value: this.radius } },
+      uniforms: { ...pipe.camUniforms, uDepth: { value: null }, uProjScale: { value: 1 }, uFrame: pipe.globals.uFrame, uRadius: { value: this.radius } },
     });
   }
   setSize(rw, rh) {
     this.target?.dispose();
     this.target = makeTarget(Math.ceil(rw / 2), Math.ceil(rh / 2), { type: THREE.UnsignedByteType, format: THREE.RedFormat });
-    this.pass.uniforms.uTexel.value.set(1 / rw, 1 / rh);
     this.rh = rh;
   }
   render(renderer, depth, camera) {
