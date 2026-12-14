@@ -247,7 +247,7 @@ ui.hideLoading();
   let lockedAt = 0;
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement) { lockedAt = performance.now(); return; }
-    if (game.state === 'playing' && manned() && performance.now() - lockedAt > 1000) { game.input._down.delete('pause'); game.pause(); }
+    if (game.state === 'playing' && !game.input.sysMod && manned() && performance.now() - lockedAt > 1000) { game.input._down.delete('pause'); game.pause(); }
   });
   // A tab or window nobody is attending to (including Alt+Tab to a second monitor): wait and
   // fall silent until focus returns.

@@ -3,16 +3,18 @@
 
 const DEFAULT_KEYS = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'], dodge: ['ControlLeft', 'AltLeft', 'KeyC'],
+  sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'], dodge: ['ControlLeft', 'ControlRight', 'KeyC'],
   interact: ['KeyE'], lock: ['KeyQ', 'Tab'], walk: ['KeyX'], pulse: ['KeyF'], pause: ['Escape', 'KeyP'], photo: ['KeyH'], map: ['KeyM'], journal: ['KeyJ'], heal: ['KeyR'],
 };
 // In full screen Chromium's Keyboard Lock keeps Ctrl+W and other movement/combat chords from
 // triggering browser commands while mouselook is active, and keeps Esc inside the game when the
-// cursor is visible so closing a menu does not drop out of full screen. Tab is never locked so
-// Alt+Tab / Cmd+Tab and Ctrl+Tab work throughout.
+// cursor is visible so closing a menu does not drop out of full screen. On X11 and Wayland an
+// active pointer lock (XGrabPointer) or shortcut inhibitor also blocks the window manager's own
+// Alt+Tab / Super switcher, so holding Alt or Meta briefly drops both grabs until keyup or blur.
 const PLAY_LOCKED_KEYS = ['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF'];
 const MENU_LOCKED_KEYS = ['Escape'];
 const PLAY_CODES = new Set(Object.values(DEFAULT_KEYS).flat());
+const SYS_MOD_CODES = new Set(['AltLeft', 'AltRight', 'MetaLeft', 'MetaRight']);
 
 export class Input {
   constructor(canvas) {
@@ -27,6 +29,9 @@ export class Input {
     this.invertY = false;
     this.enabled = false;
     this.usingPad = false;
+    this.sysMod = false;
+    this._sysMods = new Set();
+    this._restoreLock = false;
     this._padPrev = [];
     this._dx = 0; this._dy = 0;
     this._down = new Set();
@@ -37,6 +42,16 @@ export class Input {
         this.toggleFullscreen();
         return;
       }
+      if (SYS_MOD_CODES.has(e.code)) {
+        this._sysMods.add(e.code);
+        if (!this.sysMod) {
+          this.sysMod = true;
+          this._restoreLock = this.locked;
+          navigator.keyboard?.unlock?.();
+          if (this._restoreLock) this.unlockPointer();
+        }
+        return;
+      }
       const mod = e.ctrlKey || e.altKey || e.metaKey;
       if (this.fullscreen && e.code === 'Escape' && !mod) e.preventDefault();
       // When the mouse cursor is visible, leave all Ctrl/Alt/Cmd shortcuts to the browser and OS.
@@ -44,7 +59,7 @@ export class Input {
         if (mod) return;
       } else {
         if (e.code === 'Tab' && mod) return;
-        if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ControlLeft', 'AltLeft'].includes(e.code)
+        if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ControlLeft', 'ControlRight'].includes(e.code)
           || (mod && PLAY_CODES.has(e.code))) {
           e.preventDefault();
         }
@@ -53,8 +68,20 @@ export class Input {
       this.keys.add(e.code);
       for (const [action, codes] of Object.entries(DEFAULT_KEYS)) if (codes.includes(e.code)) this._down.add(action);
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => { this.keys.clear(); this._down.clear(); this._dx = this._dy = 0; });
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      if (this._sysMods.delete(e.code) && !this._sysMods.size && this.sysMod) {
+        this.sysMod = false;
+        const restore = this._restoreLock;
+        this._restoreLock = false;
+        if (restore && this.enabled && document.hasFocus()) this.lockPointer();
+        this._syncKeyboardLock();
+      }
+    });
+    window.addEventListener('blur', () => {
+      this.sysMod = false; this._restoreLock = false; this._sysMods.clear();
+      this.keys.clear(); this._down.clear(); this._dx = this._dy = 0;
+    });
     canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
       if (document.pointerLockElement !== canvas) { this.lockPointer(); return; }
@@ -79,7 +106,7 @@ export class Input {
   }
 
   _syncKeyboardLock() {
-    if (!document.fullscreenElement) {
+    if (!document.fullscreenElement || this.sysMod) {
       navigator.keyboard?.unlock?.();
       return;
     }

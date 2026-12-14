@@ -407,7 +407,7 @@ export class UI {
     const hasPulse = p.skills.has('pulse'), pr = 1 - p.pulseTimer / (p.skills.has('surge') ? 6 : TUNE.pulseCooldown);
     el.pulse.classList.toggle('have', hasPulse); el.pulse.style.setProperty('--p', Math.max(0, Math.min(1, pr)).toFixed(3)); el.pulse.classList.toggle('ready', hasPulse && pr >= 1);
     // Without the pointer captured the mouse cannot turn the view: say how to get it back.
-    el.grab.classList.toggle('on', !g.input.locked && !g.input.usingPad && !g.cine);
+    el.grab.classList.toggle('on', !g.input.locked && !g.input.sysMod && !g.input.usingPad && !g.cine);
     const lowHealth = hk < 0.3 ? 0.55 * (1 - hk / 0.3) : 0;
     if (!el.hurt.style.transition) el.hurt.style.opacity = String(lowHealth);
     if (g.prompt) {
