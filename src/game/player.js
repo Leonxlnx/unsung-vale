@@ -299,9 +299,10 @@ export class Player {
       const h = dt / steps;
       // Steep rock cannot be climbed: cancel motion that gains too much height too fast.
       const nx = this.pos.x + this.vel.x * h, nz = this.pos.z + this.vel.z * h;
+      const cut0 = W.isCut(this.pos.x, this.pos.z), cut1 = W.isCut(nx, nz);
       const g0 = W.groundHeight(this.pos.x, this.pos.z), g1 = W.groundHeight(nx, nz);
       const run = Math.hypot(nx - this.pos.x, nz - this.pos.z);
-      const onTerrain = this.pos.y - g0 < 0.5;
+      const onTerrain = !cut0 && !cut1 && this.pos.y - g0 < 0.5;
       if (wasGrounded && this.vel.y <= 0.01 && run > 1e-4) {
         // Is there a low step right in front of the leading edge? Then stand on it already.
         const ux = (nx - this.pos.x) / run, uz = (nz - this.pos.z) / run;
@@ -324,8 +325,10 @@ export class Player {
         if (Math.hypot(this.pos.x - px, this.pos.z - pz) > run * 0.7 && floor > py - 0.05 && floor <= py + 0.52) { this.pos.y = floor; grounded = true; }
         else this.pos.set(sx, sy, sz);
       }
-      const g = W.groundHeight(this.pos.x, this.pos.z);
-      if (this.pos.y <= g) { this.pos.y = g; grounded = true; }
+      if (!W.isCut(this.pos.x, this.pos.z)) {
+        const g = W.groundHeight(this.pos.x, this.pos.z);
+        if (this.pos.y <= g) { this.pos.y = g; grounded = true; }
+      }
     }
     // Stay glued to stairs and gentle drops instead of hopping down them.
     if (!grounded && wasGrounded && this.vel.y <= 0) {
@@ -347,7 +350,7 @@ export class Player {
       // Slide off slopes that are too steep to stand on.
       const e = 0.6, gx = (W.groundHeight(this.pos.x + e, this.pos.z) - W.groundHeight(this.pos.x - e, this.pos.z)) / (2 * e), gz = (W.groundHeight(this.pos.x, this.pos.z + e) - W.groundHeight(this.pos.x, this.pos.z - e)) / (2 * e);
       const slope = Math.hypot(gx, gz);
-      if (slope > 1.3 && this.pos.y - W.groundHeight(this.pos.x, this.pos.z) < 0.3) { this.vel.x -= (gx / slope) * 22 * dt; this.vel.z -= (gz / slope) * 22 * dt; this.sliding = true; } else this.sliding = false;
+      if (!W.isCut(this.pos.x, this.pos.z) && slope > 1.3 && this.pos.y - W.groundHeight(this.pos.x, this.pos.z) < 0.3) { this.vel.x -= (gx / slope) * 22 * dt; this.vel.z -= (gz / slope) * 22 * dt; this.sliding = true; } else this.sliding = false;
     } else {
       if (wasGrounded) this.fallStart = this.pos.y;
       this.fallStart = Math.max(this.fallStart, this.pos.y);

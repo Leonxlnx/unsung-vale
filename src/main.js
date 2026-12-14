@@ -73,7 +73,7 @@ const clearings = [
   // Paved courts and platforms, where no grass should push through the stone.
   [-372, -392, -372, -392, 18.7], [66, -498, 66, -498, 21.7], [150, -15, 150, -15, 39.7], [94, -336, 102, -336, 4.9],
   // The long stair between the Petal mesa and Cantor's Rise, and its upper landing.
-  [-172, -459, -119, -459, 5.4], [-178.5, -459, -178.5, -459, 6.6],
+  [-174, -459, -122.5, -459, 6.4], [-178.5, -459, -178.5, -459, 6.6],
   // The five courts beyond the water.
   [578, -437, 578, -437, 23.6], [517, 437, 517, 437, 23.6], [136, 546, 136, 546, 23.6], [-405, 435, -405, 435, 23.6], [-1005, -168, -1005, -168, 35.6], [540, 416.4, 540, 416.4, 5.6], [602, -461, 602, -461, 4.6], [95.25, 547.8, 99.07, 563.34, 8.5],
 ];
@@ -560,7 +560,7 @@ window.__dbg = {
   holes(step = 0.5) {
     const W = game.world, T = game.terrain, ray = new THREE.Ray();
     for (const l of W.lazy) if (!l.done) { l.done = true; const g = l.build(); if (g) W.addGeometry(g); }
-    const top = (x, y, z) => { let best = -1e9; ray.origin.set(x, y, z); ray.direction.set(0, -1, 0); for (const s of W.solids) { if (x < s.box.min.x || x > s.box.max.x || z < s.box.min.z || z > s.box.max.z) continue; const h = s.bvh.raycastFirst(ray, THREE.DoubleSide, 0, 14); if (h && h.point.y > best) best = h.point.y; } return best; };
+    const top = (x, y, z) => { let best = -1e9; ray.origin.set(x, y, z); ray.direction.set(0, -1, 0); for (const s of W.solids) { if (x < s.box.min.x || x > s.box.max.x || z < s.box.min.z || z > s.box.max.z) continue; const h = s.bvh.raycastFirst(ray, THREE.DoubleSide, 0, 20); if (h && h.point.y > best) best = h.point.y; } return best; };
     const out = [];
     allClear.forEach(([ax, az, bx, bz, r], i) => {
       let hole = 0, bank = 0, worst = 0, at = null, n = 0;
@@ -571,7 +571,7 @@ window.__dbg = {
         if (d > cut) continue;
         n++;
         const ty = T.heightAt(x, z), sy = top(x, ty + 6, z);
-        if (sy < ty - 7) { hole++; if (!at) at = [Math.round(x), Math.round(z)]; continue; }
+        if (sy < ty - 13) { hole++; if (!at) at = [Math.round(x), Math.round(z)]; continue; }
         if (d > cut - 0.8) { const k = (cut + 0.5 - d) / (d || 1), o = T.heightAt(x + (x - ax - vx * t) * k, z + (z - az - vz * t) * k) - sy; if (o > 0.2) { bank++; if (o > worst) { worst = o; at = [Math.round(x * 10) / 10, Math.round(z * 10) / 10]; } } }
       }
       if (hole || bank) out.push({ i, c: [Math.round(ax), Math.round(az), r], n, hole, bank, worst: +worst.toFixed(2), at });
@@ -639,7 +639,7 @@ window.__dbg = {
         g.update(dt);
         if (!Number.isFinite(p.pos.x + p.pos.y + p.pos.z)) { nan = true; break; }
         const gh = g.world.groundHeight(p.pos.x, p.pos.z);
-        if (p.pos.y < gh - 1.5 && p.state !== 'swim') under++;
+        if (!g.world.isCut(p.pos.x, p.pos.z) && p.pos.y < gh - 1.5 && p.state !== 'swim') under++;
         minY = Math.min(minY, p.pos.y - gh);
         if (k % 45 === 44) { if (p.pos.distanceTo(last) < 0.25 && p.state === 'move') { still++; if (still >= 3) stuck++; } else still = 0; last.copy(p.pos); }
         far = Math.max(far, Math.hypot(p.pos.x - x, p.pos.z - z));

@@ -561,7 +561,7 @@ export class Enemies {
         if (e.state === 'dead') {
           // Shards tumble away, bounce once or twice and dissolve.
           sh.vel.y -= 20 * dt; sh.pos.addScaledVector(sh.vel, dt);
-          const g = this.world.groundHeight(sh.pos.x, sh.pos.z) + 0.08;
+          const g = (this.world.isCut(sh.pos.x, sh.pos.z) ? this.world.floorBelow(sh.pos.x, sh.pos.y + 1, sh.pos.z, 8) : this.world.groundHeight(sh.pos.x, sh.pos.z)) + 0.08;
           if (sh.pos.y < g) { sh.pos.y = g; sh.vel.y *= -0.35; sh.vel.x *= 0.6; sh.vel.z *= 0.6; sh.spin.multiplyScalar(0.5); }
           _q.setFromEuler(_e.set(sh.spin.x * dt, sh.spin.y * dt, sh.spin.z * dt)); sh.quat.premultiply(_q);
         } else {

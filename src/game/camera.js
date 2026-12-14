@@ -67,7 +67,7 @@ export class CameraRig {
     // Pull in instantly, ease back out.
     this.current = wantDist < this.current ? wantDist : this.current + (wantDist - this.current) * (1 - Math.exp(-4 * dt));
     _want.copy(_pivot).addScaledVector(_dir, this.current);
-    const floor = this.world.groundHeight(_want.x, _want.z) + 0.25;
+    const floor = (this.world.isCut(_want.x, _want.z) ? this.world.floorBelow(_want.x, _pivot.y, _want.z, 20) : this.world.groundHeight(_want.x, _want.z)) + 0.25;
     if (_want.y < floor) _want.y = floor;
 
     this.shake = Math.max(0, this.shake - dt * 2.6);
