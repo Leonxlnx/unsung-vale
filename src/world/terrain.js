@@ -490,6 +490,7 @@ export class Terrain {
   // paths: arrays of [x, z] points; clearings: [ax, az, bx, bz, radius] capsules of paved
   // ground where nothing should grow. Bakes both into the path mask (cheap; safe to repeat).
   bakePaths(paths, clearings = []) {
+    this.cuts = clearings.filter((c) => c[4] > 2.4);
     const segs = [], rad = [];
     for (const c of clearings) { segs.push(new THREE.Vector4(c[0], c[1], c[2], c[3])); rad.push(c[4]); }
     for (const p of paths) for (let i = 0; i < p.length - 1 && segs.length < 96; i++) segs.push(new THREE.Vector4(p[i][0], p[i][1], p[i + 1][0], p[i + 1][1]));
@@ -527,6 +528,19 @@ export class Terrain {
   bakeStep(maxTiles = 2) {
     for (let i = 0; i < maxTiles && this._queue.length; i++) this._queue.shift()();
     return this._queue.length / this._queueTotal;
+  }
+
+  // True where the terrain mesh is cut away under paving or a sunken stair (see TERRAIN_FRAG).
+  isCut(x, z) {
+    if (!this.cuts || Math.max(Math.abs(x), Math.abs(z)) >= this.coreSize * 0.4925) return false;
+    for (let i = 0; i < this.cuts.length; i++) {
+      const c = this.cuts[i], cut = c[4] - 1.9;
+      const ax = c[0], az = c[1], vx = c[2] - ax, vz = c[3] - az, l2 = vx * vx + vz * vz;
+      const t = l2 > 1e-4 ? Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / l2)) : 0;
+      const dx = x - ax - vx * t, dz = z - az - vz * t;
+      if (dx * dx + dz * dz < cut * cut) return true;
+    }
+    return false;
   }
 
   heightAt(x, z) {

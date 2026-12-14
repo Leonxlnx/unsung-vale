@@ -84,6 +84,7 @@ export class CollisionWorld {
   }
 
   groundHeight(x, z) { return this.terrain.heightAt(x, z); }
+  isCut(x, z) { return !!this.terrain.isCut?.(x, z); }
 
   // Height of the water surface over (x, z): the lake at sea level, or a pool on a mesa.
   // Returns -Infinity where the ground is dry.
@@ -93,9 +94,10 @@ export class CollisionWorld {
     return g < WORLD.waterLevel ? WORLD.waterLevel : -Infinity;
   }
 
-  // Highest solid surface under (x, z) at or below yFrom, including the terrain.
+  // Highest solid surface under (x, z) at or below yFrom, including the terrain where uncut.
   floorBelow(x, yFrom, z, maxDrop = 60) {
-    let best = this.terrain.heightAt(x, z);
+    const th = this.terrain.heightAt(x, z);
+    let best = this.isCut(x, z) && this.solids.length ? -Infinity : th;
     _ray.origin.set(x, yFrom, z); _ray.direction.set(0, -1, 0);
     for (const s of this.solids) {
       if (x < s.box.min.x || x > s.box.max.x || z < s.box.min.z || z > s.box.max.z) continue;
@@ -139,7 +141,7 @@ export class CollisionWorld {
     const T = this.terrain, step = 0.5;
     for (let t = step; t < best; t += step) {
       const x = origin.x + dir.x * t, y = origin.y + dir.y * t, z = origin.z + dir.z * t;
-      if (y < T.heightAt(x, z) + 0.05) { best = Math.max(0, t - step); break; }
+      if (!this.isCut(x, z) && y < T.heightAt(x, z) + 0.05) { best = Math.max(0, t - step); break; }
     }
     return best;
   }
