@@ -249,11 +249,20 @@ ui.hideLoading();
     if (document.pointerLockElement) { lockedAt = performance.now(); return; }
     if (game.state === 'playing' && manned() && performance.now() - lockedAt > 1000) { game.input._down.delete('pause'); game.pause(); }
   });
-  // A tab nobody is looking at: the game waits and falls silent.
+  // A tab or window nobody is attending to (including Alt+Tab to a second monitor): wait and
+  // fall silent until focus returns.
   document.addEventListener('visibilitychange', () => {
     if (!manned()) return;
     if (document.hidden) { game.pause(); audio.ctx?.suspend?.()?.catch?.(() => {}); }
-    else audio.ctx?.resume?.()?.catch?.(() => {});
+    else if (document.hasFocus()) audio.ctx?.resume?.()?.catch?.(() => {});
+  });
+  window.addEventListener('blur', () => {
+    if (!manned()) return;
+    if (game.state === 'playing') { game.input._down.delete('pause'); game.pause(); }
+    audio.ctx?.suspend?.()?.catch?.(() => {});
+  });
+  window.addEventListener('focus', () => {
+    if (manned() && !document.hidden) audio.ctx?.resume?.()?.catch?.(() => {});
   });
   // The graphics device was reset (it happens under memory pressure): nothing baked at load
   // survives that, so keep what was done and offer the way back.
@@ -265,14 +274,18 @@ ui.hideLoading();
     const tip = boot.querySelector('.tip'); if (tip) tip.textContent = '';
     boot.onclick = () => location.reload();
   });
-  // In a normal tab Chrome keeps Ctrl+W for itself, and a forward roll can hit it: ask before
-  // throwing an active session away, and pause at once so nothing strikes while the browser asks.
+  // Save on unload whenever a session is under way. Only ask for confirmation when mouselook
+  // play is active in a normal tab (where an accidental Ctrl+W forward roll can hit it); when
+  // the cursor is visible in Pause or a menu, Ctrl+W and Ctrl+R work without a dialog.
   window.addEventListener('beforeunload', (e) => {
     if (!manned() || game.state === 'home') return;
+    const activePlay = game.state === 'playing' || game.state === 'photo';
     if (game.state === 'playing') game.pause();
     game.save();
-    e.preventDefault();
-    e.returnValue = '';
+    if (activePlay) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
   });
 }
 

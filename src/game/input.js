@@ -6,10 +6,13 @@ const DEFAULT_KEYS = {
   sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'], dodge: ['ControlLeft', 'AltLeft', 'KeyC'],
   interact: ['KeyE'], lock: ['KeyQ', 'Tab'], walk: ['KeyX'], pulse: ['KeyF'], pause: ['Escape', 'KeyP'], photo: ['KeyH'], map: ['KeyM'], journal: ['KeyJ'], heal: ['KeyR'],
 };
-// In full screen Chromium lets the page claim Ctrl+W, Esc and other reserved keys so a
-// forward roll (Ctrl + W) cannot close the tab and Esc closes menus without leaving full screen.
-const LOCKED_KEYS = ['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyT', 'KeyN', 'Tab'];
-const GAME_CODES = new Set([...Object.values(DEFAULT_KEYS).flat(), ...LOCKED_KEYS]);
+// In full screen Chromium's Keyboard Lock keeps Ctrl+W and other movement/combat chords from
+// triggering browser commands while mouselook is active, and keeps Esc inside the game when the
+// cursor is visible so closing a menu does not drop out of full screen. Tab is never locked so
+// Alt+Tab / Cmd+Tab and Ctrl+Tab work throughout.
+const PLAY_LOCKED_KEYS = ['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF'];
+const MENU_LOCKED_KEYS = ['Escape'];
+const PLAY_CODES = new Set(Object.values(DEFAULT_KEYS).flat());
 
 export class Input {
   constructor(canvas) {
@@ -29,18 +32,29 @@ export class Input {
     this._down = new Set();
 
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'F11') { e.preventDefault(); this.toggleFullscreen(); return; }
-      if ((this.enabled && ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ControlLeft', 'AltLeft'].includes(e.code))
-        || (this.fullscreen && e.code === 'Escape')
-        || ((this.enabled || this.fullscreen) && (e.ctrlKey || e.metaKey) && GAME_CODES.has(e.code))) {
+      if (e.code === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         e.preventDefault();
+        this.toggleFullscreen();
+        return;
+      }
+      const mod = e.ctrlKey || e.altKey || e.metaKey;
+      if (this.fullscreen && e.code === 'Escape' && !mod) e.preventDefault();
+      // When the mouse cursor is visible, leave all Ctrl/Alt/Cmd shortcuts to the browser and OS.
+      if (!this.locked) {
+        if (mod) return;
+      } else {
+        if (e.code === 'Tab' && mod) return;
+        if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ControlLeft', 'AltLeft'].includes(e.code)
+          || (mod && PLAY_CODES.has(e.code))) {
+          e.preventDefault();
+        }
       }
       if (e.repeat) return;
       this.keys.add(e.code);
       for (const [action, codes] of Object.entries(DEFAULT_KEYS)) if (codes.includes(e.code)) this._down.add(action);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => { this.keys.clear(); this._down.clear(); this._dx = this._dy = 0; });
     canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
       if (document.pointerLockElement !== canvas) { this.lockPointer(); return; }
@@ -56,12 +70,20 @@ export class Input {
       if (Math.abs(e.movementX) > 900 || Math.abs(e.movementY) > 900) return;
       this._dx += e.movementX; this._dy += e.movementY; this.usingPad = false;
     });
-    document.addEventListener('pointerlockchange', () => { this._skipMove = 2; this._dx = 0; this._dy = 0; });
-    document.addEventListener('fullscreenchange', () => {
-      if (document.fullscreenElement) navigator.keyboard?.lock?.(LOCKED_KEYS)?.catch?.(() => {});
-      else navigator.keyboard?.unlock?.();
+    document.addEventListener('pointerlockchange', () => {
+      this._skipMove = 2; this._dx = 0; this._dy = 0;
+      this._syncKeyboardLock();
     });
+    document.addEventListener('fullscreenchange', () => this._syncKeyboardLock());
     canvas.addEventListener('wheel', (e) => { this._wheel = (this._wheel ?? 0) + Math.sign(e.deltaY); }, { passive: true });
+  }
+
+  _syncKeyboardLock() {
+    if (!document.fullscreenElement) {
+      navigator.keyboard?.unlock?.();
+      return;
+    }
+    navigator.keyboard?.lock?.(this.locked ? PLAY_LOCKED_KEYS : MENU_LOCKED_KEYS)?.catch?.(() => {});
   }
 
   // Raw mouse counts where the browser offers them: the view then turns exactly as far as
@@ -80,8 +102,8 @@ export class Input {
   setFullscreen(on) {
     if (on && !document.fullscreenElement) {
       document.documentElement.requestFullscreen?.()?.then?.(() => {
-        navigator.keyboard?.lock?.(LOCKED_KEYS)?.catch?.(() => {});
         if (this.enabled) this.lockPointer();
+        this._syncKeyboardLock();
       })?.catch?.(() => {});
     } else if (!on && document.fullscreenElement) {
       navigator.keyboard?.unlock?.();

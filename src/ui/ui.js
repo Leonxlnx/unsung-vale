@@ -693,7 +693,7 @@ export class UI {
     let html = '';
     if (this.tab === 'graphics') {
       const fs = this.game.input.fullscreen;
-      html = row('Full screen', `<button class="toggle ${fs ? 'on' : ''}" data-act="fullscreen" aria-pressed="${fs}"></button>`, 'Keeps Ctrl+W and Esc inside the game (F11 or hold Esc to leave)')
+      html = row('Full screen', `<button class="toggle ${fs ? 'on' : ''}" data-act="fullscreen" aria-pressed="${fs}"></button>`, 'Keeps Ctrl+W during play and Esc in menus (F11 or hold Esc to leave)')
         + row('Quality', seg('preset', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]), s.preset === 'custom' ? 'Custom' : '')
         + row('Frame rate to hold', seg('targetFps', [[0, 'Off'], [40, '40'], [50, '50'], [60, '60']]), 'Lowers the render resolution when needed, never the detail')
         + row('Render scale', slider('renderScale', 0.4, 1, 0.01), s.targetFps ? 'The most the game will use' : 'Lower is faster; the image is sharpened back up')
