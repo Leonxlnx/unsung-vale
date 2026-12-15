@@ -85,11 +85,12 @@ vec3 waveNormal(vec2 xz, float dist, vec3 flow) {
     float fl = flow.z;
     vec2 dir = normalize(flow.xy + vec2(1e-5, 0.0)), perp = vec2(-dir.y, dir.x);
     float sA = dot(xz, dir), sC = dot(xz, perp);
-    vec2 f1 = texture(uWaves, vec2(sA / 6.4 - uTime * (0.2 + 0.32 * fl), sC / 4.6 + 0.19)).xy * 2.0 - 1.0;
-    vec2 f2 = texture(uWaves, vec2(sA / 2.4 - uTime * (0.36 + 0.56 * fl), sC / 1.9 - 0.41)).xy * 2.0 - 1.0;
-    vec2 nf = f1 * 0.48 * mid + f2 * 0.34 * fine;
+    // Keep temporal rates spatially constant so d(phase)/dsA never winds up or flips sign as uTime grows.
+    vec2 f1 = texture(uWaves, vec2(sA / 14.0 - uTime * 0.11, sC / 9.5 + 0.19)).xy * 2.0 - 1.0;
+    vec2 f2 = texture(uWaves, vec2(sA / 6.8 - uTime * 0.19, sC / 4.8 - 0.41)).xy * 2.0 - 1.0;
+    vec2 nf = f1 * 0.46 * mid + f2 * 0.32 * fine;
     vec2 nw = dir * nf.x + perp * nf.y;
-    n = mix(n, nw * (1.0 + 0.35 * saturate(fl)), saturate(fl * 1.45));
+    n = mix(n, nw * (1.0 + 0.35 * saturate(fl)), saturate(fl * 2.1));
   }
   return normalize(vec3(n.x, 1.0, n.y));
 }
@@ -169,8 +170,8 @@ void main() {
   // Soft foam line where the water meets the land.
   float shore = 1.0 - smoothstep(0.0, 0.55, thick);
   vec2 fDir = normalize(vFlow.xy + vec2(1e-5, 0.0));
-  vec2 fUv = vFlow.z > 0.001
-    ? vec2(dot(vWorld.xz, fDir) / 4.2 - uTime * (0.16 + 0.28 * vFlow.z), dot(vWorld.xz, vec2(-fDir.y, fDir.x)) / 2.4)
+  vec2 fUv = vFlow.z > 0.02
+    ? vec2(dot(vWorld.xz, fDir) / 9.5 - uTime * 0.15, dot(vWorld.xz, vec2(-fDir.y, fDir.x)) / 5.2)
     : vWorld.xz / 3.1 + uTime * 0.02;
   float foamN = texture(uWaves, fUv).a;
   col = mix(col, light * 0.55, shore * smoothstep(0.45, 0.75, foamN + shore * 0.35) * 0.8);
@@ -179,11 +180,10 @@ void main() {
   if (vFlow.z > 0.02) {
     vec2 dir = normalize(vFlow.xy + vec2(1e-5, 0.0)), perp = vec2(-dir.y, dir.x);
     float sA = dot(vWorld.xz, dir), sC = dot(vWorld.xz, perp);
-    float tt = uTime * 0.62;
-    float n1 = texture(uNoise, vec2(sC * 0.09 + 1.7, sA * 0.022 - tt * (0.55 + 0.5 * vFlow.z))).r;
-    float n2 = texture(uNoise, vec2(sC * 0.24 - 0.6, sA * 0.055 - tt * (0.95 + 0.85 * vFlow.z))).g;
-    float strands = texture(uNoise, vec2(sC * 0.55 + 0.3, sA * 0.045 - tt * (1.25 + 1.0 * vFlow.z))).a;
-    float riffle = smoothstep(0.25, 0.75, vFlow.z) * smoothstep(0.62, 0.88, n1 * 0.45 + n2 * 0.35 + strands * 0.4) * (0.22 + 0.35 * shore);
+    float n1 = texture(uNoise, vec2(sC * 0.08 + 1.7, sA * 0.038 - uTime * 0.085)).r;
+    float n2 = texture(uNoise, vec2(sC * 0.19 - 0.6, sA * 0.075 - uTime * 0.165)).g;
+    float strands = texture(uNoise, vec2(sC * 0.42 + 0.3, sA * 0.062 - uTime * 0.155)).a;
+    float riffle = smoothstep(0.22, 0.65, vFlow.z) * smoothstep(0.54, 0.84, n1 * 0.45 + n2 * 0.35 + strands * 0.4) * (0.28 + 0.35 * shore);
     float crest = max(smoothstep(0.76, 1.26, vFlow.z), smoothstep(1.35, 3.6, bedDrop) * smoothstep(0.32, 0.78, vFlow.z));
     float froth = crest * smoothstep(0.22, 0.72, n1 * 0.5 + n2 * 0.32 + strands * 0.38 + crest * 0.24);
     float wAmt = saturate(riffle + froth * 0.94);
