@@ -11,6 +11,7 @@ uniform sampler2DShadow uShadowStatic;
 uniform mat4 uCsmMat[2];
 uniform mat4 uStaticMat;
 uniform vec4 uShadowInfo;    // x: cascade texel (uv), y: static texel (uv), z: cascade fade distance, w: enabled
+uniform vec4 uShadowPos;     // xyz: camera position, w: static depth bias for distant casters behind cascade near
 
 float shadowTap(sampler2DShadow tex, vec3 c) {
 #ifdef REVERSED_DEPTH
@@ -25,6 +26,18 @@ float shadowPcf(sampler2DShadow tex, vec3 c, vec2 texel) {
   s += shadowTap(tex, c + vec3(-texel.x, -texel.y, 0.0)) + shadowTap(tex, c + vec3(texel.x, -texel.y, 0.0));
   s += shadowTap(tex, c + vec3(-texel.x, texel.y, 0.0)) + shadowTap(tex, c + vec3(texel.x, texel.y, 0.0));
   return s / 6.0;
+}
+float staticShadow(vec3 p, float bias) {
+  vec4 c = uStaticMat * vec4(p, 1.0);
+  vec2 e = abs(c.xy);
+#ifdef REVERSED_DEPTH
+  if (max(e.x, e.y) > 0.995 || c.z <= 0.002 || c.z + bias >= 0.999) return 1.0;
+  return shadowPcf(uShadowStatic, vec3(c.xy * 0.5 + 0.5, c.z + bias), vec2(uShadowInfo.y, uShadowInfo.y * 4.0));
+#else
+  float cz = c.z * 0.5 + 0.5;
+  if (max(e.x, e.y) > 0.995 || cz >= 0.998 || cz - bias <= 0.001) return 1.0;
+  return shadowPcf(uShadowStatic, vec3(c.xy * 0.5 + 0.5, c.z - bias * 2.0), vec2(uShadowInfo.y, uShadowInfo.y * 4.0));
+#endif
 }
 #ifdef SOFT_SHADOWS
 uniform sampler2D uShadowRaw;   // the cascades again, readable as plain depth for the blocker search
@@ -50,9 +63,9 @@ float softShadow(int i, vec2 uv, float z, float bias, vec2 dz) {
     float d = textureLod(uShadowRaw, vec2((q.x + float(i)) * 0.5, q.y), 0.0).r;
     float zq = z + dot(q - uv, dz);
 #ifdef REVERSED_DEPTH
-    float b = step(zq + bias, d);
+    float b = step(max(zq, 0.002) + bias, d);
 #else
-    float b = step(d, zq - bias);
+    float b = step(d, min(zq, 0.998) - bias);
 #endif
     sum += d * b; cnt += b;
   }
@@ -64,9 +77,9 @@ float softShadow(int i, vec2 uv, float z, float bias, vec2 dz) {
     vec2 q = clamp(uv + (rx * DISC[k].x + ry * DISC[k].y) * pen, 0.003, 0.997);
     float zq = z + dot(q - uv, dz);
 #ifdef REVERSED_DEPTH
-    s += textureLod(uShadowCsm, vec3((q.x + float(i)) * 0.5, q.y, zq + bias), 0.0);
+    s += textureLod(uShadowCsm, vec3((q.x + float(i)) * 0.5, q.y, max(zq, 0.002) + bias), 0.0);
 #else
-    s += textureLod(uShadowCsm, vec3((q.x + float(i)) * 0.5, q.y, zq - bias), 0.0);
+    s += textureLod(uShadowCsm, vec3((q.x + float(i)) * 0.5, q.y, min(zq, 0.998) - bias), 0.0);
 #endif
   }
   return s / 12.0;
@@ -76,55 +89,55 @@ float softShadow(int i, vec2 uv, float z, float bias, vec2 dz) {
 // One exit only: some shader compilers mishandle several returns inside the cascade loop.
 float objectShadow(vec3 p) {
   float lit = -1.0;
+  float edge = 0.0;
+  float camDist = distance(p, uShadowPos.xyz);
 #ifdef SOFT_SHADOWS
   vec3 dpx = dFdx(p), dpy = dFdy(p);
 #endif
   if (uShadowInfo.w < 0.5) lit = 1.0;
-  for (int i = 0; i < 2; i++) {
-    if (lit >= 0.0) break;
-    vec3 n = (uCsmMat[i] * vec4(p, 1.0)).xyz;
-    vec2 e = abs(n.xy);
-    if (max(e.x, e.y) >= 0.96) continue;
-    vec2 uv = n.xy * 0.5 + 0.5;
-    float bias = (i == 0 ? 0.0006 : 0.0016);
+  if (lit < 0.0 && camDist < uShadowInfo.z) {
+    for (int i = 0; i < 2; i++) {
+      if (lit >= 0.0) break;
+      vec3 n = (uCsmMat[i] * vec4(p, 1.0)).xyz;
+      vec2 e = abs(n.xy);
+      float bias = (i == 0 ? 0.0006 : 0.0016);
 #ifdef REVERSED_DEPTH
-    float z = n.z, zb = bias;
+      float z = n.z, zb = bias, zFar = z;
 #else
-    float z = n.z * 0.5 + 0.5, zb = bias * 0.5;
+      float z = n.z * 0.5 + 0.5, zb = bias * 0.5, zFar = 1.0 - z;
 #endif
+      if (max(e.x, e.y) >= 0.96 || z <= 0.03 || z >= 0.99) continue;
+      edge = i == 1 ? max(max(e.x, e.y), 1.0 - (zFar - 0.03) * 8.0) : 0.0;
+      vec2 uv = n.xy * 0.5 + 0.5;
 #ifdef SOFT_SHADOWS
-    if (uSoft.x > (i == 0 ? 0.5 : 0.9)) {
-      // How the receiver's depth changes across the map, from its screen-space slope.
-      vec3 sx = mat3(uCsmMat[i]) * dpx, sy = mat3(uCsmMat[i]) * dpy;
-      vec2 ux = sx.xy * 0.5, uy = sy.xy * 0.5;
-      float det = ux.x * uy.y - ux.y * uy.x;
-      vec2 dz = abs(det) > 1e-14 ? vec2(uy.y * sx.z - ux.y * sy.z, ux.x * sy.z - uy.x * sx.z) / det : vec2(0.0);
+      if (uSoft.x > (i == 0 ? 0.5 : 0.9)) {
+        // How the receiver's depth changes across the map, from its screen-space slope.
+        vec3 sx = mat3(uCsmMat[i]) * dpx, sy = mat3(uCsmMat[i]) * dpy;
+        vec2 ux = sx.xy * 0.5, uy = sy.xy * 0.5;
+        float det = ux.x * uy.y - ux.y * uy.x;
+        vec2 dz = abs(det) > 1e-14 ? vec2(uy.y * sx.z - ux.y * sy.z, ux.x * sy.z - uy.x * sx.z) / det : vec2(0.0);
 #ifndef REVERSED_DEPTH
-      dz *= 0.5;
+        dz *= 0.5;
 #endif
-      float lim = 0.02 / (i == 0 ? uSoftLimit.x : uSoftLimit.y);
-      lit = softShadow(i, uv, z, zb, clamp(dz, vec2(-lim), vec2(lim)));
-    } else
+        float lim = 0.02 / (i == 0 ? uSoftLimit.x : uSoftLimit.y);
+        lit = softShadow(i, uv, z, zb, clamp(dz, vec2(-lim), vec2(lim)));
+      } else
 #endif
-    {
+      {
 #ifdef REVERSED_DEPTH
-      lit = shadowPcf(uShadowCsm, vec3((uv.x + float(i)) * 0.5, uv.y, n.z + bias), vec2(uShadowInfo.x * 0.5, uShadowInfo.x));
+        lit = shadowPcf(uShadowCsm, vec3((uv.x + float(i)) * 0.5, uv.y, n.z + bias), vec2(uShadowInfo.x * 0.5, uShadowInfo.x));
 #else
-      lit = shadowPcf(uShadowCsm, vec3((uv.x + float(i)) * 0.5, uv.y, n.z - bias), vec2(uShadowInfo.x * 0.5, uShadowInfo.x));
+        lit = shadowPcf(uShadowCsm, vec3((uv.x + float(i)) * 0.5, uv.y, n.z - bias), vec2(uShadowInfo.x * 0.5, uShadowInfo.x));
 #endif
+      }
     }
   }
   if (lit < 0.0) {
-    vec4 c = uStaticMat * vec4(p, 1.0);
-    vec2 e = abs(c.xy);
-    lit = 1.0;
-    if (max(e.x, e.y) <= 0.995) {
-#ifdef REVERSED_DEPTH
-      lit = shadowPcf(uShadowStatic, vec3(c.xy * 0.5 + 0.5, c.z + 0.0025), vec2(uShadowInfo.y, uShadowInfo.y * 4.0));
-#else
-      lit = shadowPcf(uShadowStatic, vec3(c.xy * 0.5 + 0.5, c.z - 0.0025), vec2(uShadowInfo.y, uShadowInfo.y * 4.0));
-#endif
-    }
+    lit = staticShadow(p, 0.0025);
+  } else if (uShadowInfo.w >= 0.5) {
+    lit = min(lit, staticShadow(p, uShadowPos.w));
+    float fade = max(smoothstep(uShadowInfo.z * 0.8, uShadowInfo.z, camDist), smoothstep(0.86, 0.96, edge));
+    if (fade > 0.0) lit = mix(lit, staticShadow(p, 0.0025), fade);
   }
   return lit;
 }
@@ -173,6 +186,7 @@ export class Shadows {
       uCsmMat: { value: [new THREE.Matrix4(), new THREE.Matrix4()] },
       uStaticMat: { value: new THREE.Matrix4() },
       uShadowInfo: { value: new THREE.Vector4(1 / this.size, 1 / this.staticSize[0], this.splits[1], 1) },
+      uShadowPos: { value: new THREE.Vector4(0, 0, 0, 0.045) },
       uShadowRaw: { value: this.csmRaw.depthTexture },
       uSoft: { value: new THREE.Vector4(1, 0, 0, 0) },
       uSoftLimit: { value: new THREE.Vector4(0.01, 0.004, 1.2 / this.size, 0) },
@@ -251,10 +265,12 @@ export class Shadows {
     r.clear(true, true, false);
     r.render(this.staticScene, cam);
     this.uniforms.uStaticMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.uniforms.uShadowPos.value.w = 120 / (cam.far - cam.near);
     this._staticDirty = false;
   }
 
   update(camera) {
+    this.uniforms.uShadowInfo.value.z = this.splits[1];
     this.uniforms.uShadowInfo.value.w = this.enabled ? 1 : 0;
     this.uniforms.uSoft.value.x = this.soft === 'near' ? 0.75 : this.soft ? 1 : 0;
     this.uniforms.uSoft.value.y = this.pipe.globals.uFrame.value;
@@ -264,6 +280,7 @@ export class Shadows {
     this._sync();
     camera.getWorldDirection(_dir);
     const camPos = _p.setFromMatrixPosition(camera.matrixWorld);
+    this.uniforms.uShadowPos.value.set(camPos.x, camPos.y, camPos.z, this.uniforms.uShadowPos.value.w);
     const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), tanW = tanH * camera.aspect;
     let near = camera.near;
     this._frame = (this._frame ?? 0) + 1;

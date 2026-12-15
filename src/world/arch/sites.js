@@ -20,14 +20,14 @@ export class Architecture {
     this.farSolids = [];       // geometry of the cities on mesas the hero can reach: solid, like the playable sites
   }
 
-  // Finishes a builder into a mesh. near = also drawn into the camera cascades.
-  add(builder, { near = false } = {}) {
+  // Finishes a builder into a mesh. Core architecture casts into both the static map and cascades.
+  add(builder) {
     const mesh = new THREE.Mesh(builder.build(), this.material);
     mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
     const c = mesh.geometry.boundingSphere.center;
     const inCore = Math.max(Math.abs(c.x), Math.abs(c.z)) < 1150;
-    if (inCore) this.pipe.shadows.addCaster(mesh, this.depthMaterial, { dynamic: near, fixed: true });
+    if (inCore) this.pipe.shadows.addCaster(mesh, this.depthMaterial, { dynamic: true, fixed: true });
     this.stats.meshes++; this.stats.tris += builder.triCount;
     return mesh;
   }
