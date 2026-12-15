@@ -547,13 +547,52 @@ export class Terrain {
   }
 
   _buildPyramid() {
-    // Min/max height pyramid over the region map; level 0 nodes are 16 m (2x2 texels).
-    const res = this.regionRes;
-    let n = res / 2;
+    // Min/max height pyramid; level 0 nodes are 16 m. Bounds cover the full bilinear footprint
+    // of each patch (including shared edges) and use the 1 m core height map inside the valley.
+    const rRes = this.regionRes, rData = this.region, cRes = this.coreRes, cData = this.core;
+    const half = this.regionSize / 2, cHalf = this.coreSize / 2, cStep = this.coreSize / cRes;
+    let n = rRes / 2;
+    const leaf = this.regionSize / n;
+    const rMin = new Float32Array(rRes * n), rMax = new Float32Array(rRes * n);
+    for (let rj = 0; rj < rRes; rj++) {
+      const row = rj * rRes, out = rj * n;
+      for (let i = 0; i < n; i++) {
+        const a = rData[row + Math.max(0, 2 * i - 1)], b = rData[row + 2 * i];
+        const c = rData[row + 2 * i + 1], d = rData[row + Math.min(rRes - 1, 2 * i + 2)];
+        rMin[out + i] = Math.min(a, b, c, d);
+        rMax[out + i] = Math.max(a, b, c, d);
+      }
+    }
     let mn = new Float32Array(n * n), mx = new Float32Array(n * n);
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const a = this.region[(2 * j) * res + 2 * i], b = this.region[(2 * j) * res + 2 * i + 1], c = this.region[(2 * j + 1) * res + 2 * i], d = this.region[(2 * j + 1) * res + 2 * i + 1];
-      mn[j * n + i] = Math.min(a, b, c, d); mx[j * n + i] = Math.max(a, b, c, d);
+    for (let j = 0; j < n; j++) {
+      const r0 = Math.max(0, 2 * j - 1) * n, r1 = (2 * j) * n, r2 = (2 * j + 1) * n, r3 = Math.min(rRes - 1, 2 * j + 2) * n;
+      const out = j * n;
+      for (let i = 0; i < n; i++) {
+        mn[out + i] = Math.min(rMin[r0 + i], rMin[r1 + i], rMin[r2 + i], rMin[r3 + i]);
+        mx[out + i] = Math.max(rMax[r0 + i], rMax[r1 + i], rMax[r2 + i], rMax[r3 + i]);
+      }
+    }
+    const i0 = Math.max(0, Math.floor((half - cHalf) / leaf)), i1 = Math.min(n - 1, Math.ceil((half + cHalf) / leaf) - 1);
+    for (let j = i0; j <= i1; j++) {
+      const z0 = -half + j * leaf, z1 = z0 + leaf;
+      const cj0 = Math.max(0, Math.floor((z0 + cHalf) / cStep) - 1), cj1 = Math.min(cRes - 1, Math.ceil((z1 + cHalf) / cStep));
+      for (let i = i0; i <= i1; i++) {
+        const x0 = -half + i * leaf, x1 = x0 + leaf;
+        const ci0 = Math.max(0, Math.floor((x0 + cHalf) / cStep) - 1), ci1 = Math.min(cRes - 1, Math.ceil((x1 + cHalf) / cStep));
+        let lo = Infinity, hi = -Infinity;
+        for (let cj = cj0; cj <= cj1; cj++) {
+          const row = cj * cRes;
+          for (let ci = ci0; ci <= ci1; ci++) {
+            const v = cData[row + ci];
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
+        }
+        const pure = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) <= cHalf * 0.9;
+        const o = j * n + i;
+        mn[o] = pure ? lo : Math.min(mn[o], lo);
+        mx[o] = pure ? hi : Math.max(mx[o], hi);
+      }
     }
     this.pyr = [{ n, mn, mx }];
     while (n > 1) {
@@ -567,7 +606,7 @@ export class Terrain {
       this.pyr.push({ n, mn, mx });
     }
     this.levels = this.pyr.length;      // 11: 16 m leaves up to the 16 km root
-    this.leaf = this.regionSize / this.pyr[0].n;
+    this.leaf = leaf;
   }
 
   _buildMesh() {

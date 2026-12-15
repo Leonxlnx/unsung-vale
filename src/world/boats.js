@@ -76,8 +76,8 @@ export class Boats {
     this.group = new THREE.Group();
     if (!this.count) return;
     const mesh = new THREE.Mesh(b.build(), material);
-    mesh.matrixAutoUpdate = false; mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
-    pipe.shadows.addCaster(mesh, Shadows.depthMaterial(), { dynamic: false, fixed: true });
+    pipe.shadows.addCaster(mesh, Shadows.depthMaterial(), { dynamic: true, fixed: true });
   }
 }
