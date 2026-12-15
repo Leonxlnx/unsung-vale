@@ -175,6 +175,7 @@ export class UI {
       if (b.dataset.set) { this._set(b.dataset.set, b.dataset.val); return; }
       if (b.dataset.dye) { if (game.setDye(b.dataset.dye)) this.onSound?.('item'); this._renderHero(); return; }
       if (b.dataset.charm) { if (game.reliquaries.toggle(b.dataset.charm)) this.onSound?.('item'); this._renderHero(); return; }
+      if (b.dataset.quest) { if (game.quests.track(b.dataset.quest)) { this._tr = game.tracker(); this._slow = 0; this._renderJournal(); } return; }
       if (b.dataset.buy) { if (game.buy(b.dataset.buy)) this.onSound?.('upgrade'); this._renderHero(); return; }
       if (act === 'play') this._begin();
       if (act === 'new') { if (confirm('Start over? Everything you have done in the Vale will be forgotten.')) game.resetProgress(); }
@@ -292,7 +293,8 @@ export class UI {
       if (d.phase === 'start') { this.toast(d.title, d.text); this.onSound?.('quest_start'); }
       if (d.phase === 'ready') this.toast(d.title, d.text);
       if (d.phase === 'done') { this.toast(d.title, [GIFT[d.reward?.up], d.reward?.xp ? `${d.reward.xp} resonance` : null].filter(Boolean).join('  ·  ')); this.onSound?.('quest_done'); }
-      if (d.phase === 'item') { el.quest.classList.remove('tick'); void el.quest.offsetWidth; el.quest.classList.add('tick'); }
+      if (d.phase === 'item' && (!this._tr?.id || this._tr.id === d.id)) { el.quest.classList.remove('tick'); void el.quest.offsetWidth; el.quest.classList.add('tick'); }
+      this._slow = 0;
     }
     if (type === 'charm' && d.phase === 'found') { this.toast(d.name, d.what); if (!this._charmHint) { this._charmHint = true; this.card('Charms', 'What a reliquary held is yours to wear: two at a time, chosen under Hero (J). There is one on every mesa.'); } }
     if (type === 'trial') {
@@ -404,28 +406,29 @@ export class UI {
       if (el.promptText.textContent !== g.prompt.text) el.promptText.textContent = g.prompt.text;
     } else el.prompt.classList.remove('on');
     if (g.boss) { const k = Math.max(0, g.boss.hp / g.boss.def.hp); el.bossBar.style.transform = `scaleX(${k})`; el.bossGhost.style.transform = `scaleX(${k})`; }
+    g.pipe.camera.updateMatrixWorld();
     const t = p.lockTarget;
     if (t) {
-      const v = this._v.set(t.pos.x, t.pos.y + t.def.core, t.pos.z).project(g.pipe.camera);
+      const v = this._project(t.pos.x, t.pos.y + t.def.core, t.pos.z);
       el.reticle.classList.toggle('on', v.z < 1);
       el.reticle.style.left = `${(v.x * 0.5 + 0.5) * 100}%`; el.reticle.style.top = `${(-v.y * 0.5 + 0.5) * 100}%`;
     } else el.reticle.classList.remove('on');
 
     // A word in passing floats over whoever said it.
     if (this._bark) {
-      const n = this._bark, v = this._v.set(n.x, n.y + 1.95 * n.def.h, n.z).project(g.pipe.camera);
+      const n = this._bark, v = this._project(n.x, n.y + 1.95 * n.def.h, n.z);
       if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) el.bark.style.opacity = '0';
       else { el.bark.style.opacity = ''; el.bark.style.transform = `translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%)`; }
     }
     // A hairline of health over whatever he has just struck, or has locked on to.
     {
-      const now = performance.now(), cam = g.pipe.camera, hit = (this._hit ??= new Map());
+      const now = performance.now(), hit = (this._hit ??= new Map());
       let n = 0;
       for (const [e, at] of hit) if (!e.alive || now - at > 3200) hit.delete(e);
       const show = [...hit.keys()]; if (p.lockTarget && !show.includes(p.lockTarget)) show.push(p.lockTarget);
       for (const e of show) {
         if (n >= el.foes.length || e === g.boss || !e.alive) continue;
-        const v = this._v.set(e.pos.x, e.pos.y + e.def.core * 1.75 + 0.55, e.pos.z).project(cam);
+        const v = this._project(e.pos.x, e.pos.y + e.def.core * 1.75 + 0.55, e.pos.z);
         if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
         const node = el.foes[n++];
         node.style.transform = `translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -50%)`;
@@ -435,7 +438,7 @@ export class UI {
       for (; n < el.foes.length; n++) el.foes[n].classList.remove('on');
     }
     el.stamina.classList.toggle('out', p.stamina < 9);
-    // The side goal: a trial under way, else the nearest quest.
+    // The side goal: a trial under way, else the followed quest.
     this._slow -= dt;
     if (this._slow <= 0) {
       this._slow = 0.25;
@@ -462,12 +465,22 @@ export class UI {
     } else if (el.fps.textContent) el.fps.textContent = '';
   }
 
+  // Projects a world point into NDC and marks whether it lies behind the camera's focal plane
+  // (with a reversed depth buffer Three.js maps behind-camera points to v.z < 0 rather than > 1).
+  _project(x, y, z) {
+    const cam = this.game.pipe.camera, v = this._v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse);
+    const behind = v.z >= 0;
+    if (Math.abs(v.z) < 1e-4) v.z = behind ? 1e-4 : -1e-4;
+    v.applyMatrix4(cam.projectionMatrix);
+    v.z = behind ? 2 : 0;
+    return v;
+  }
+
   // A marker in the world, held at the edge of the view when what it marks is out of sight.
   _marker(node, text, m, hide) {
     const g = this.game, p = g.player;
     if (!m) { node.classList.remove('on'); return; }
-    const cam = g.pipe.camera, v = this._v.set(m.x, m.y, m.z), dist = Math.hypot(m.x - p.pos.x, m.z - p.pos.z);
-    v.project(cam);
+    const v = this._project(m.x, m.y, m.z), dist = Math.hypot(m.x - p.pos.x, m.z - p.pos.z);
     const focused = v.z < 1 && Math.hypot(v.x, v.y) < 0.22;
     let x = v.x, y = v.y;
     if (v.z > 1) { x = -x; y = -1; }
@@ -622,14 +635,19 @@ export class UI {
       <dl><dt>Lost notes</dt><dd>${g.notes.count} / ${g.notes.total}</dd><dt>Trials won</dt><dd>${g.trials.doneCount} / ${g.trials.list.length}</dd><dt>Quests done</dt><dd>${g.quests.doneCount} / ${QUESTS.length}</dd></dl>`;
   }
   _renderJournal() {
-    const g = this.game, Q = g.quests, next = g.spires.find((s) => !s.tuned);
-    const row = (q) => { const st = Q.state[q.id], [a, b] = Q.progress(q), who = g.people.get(q.giver).def; return `<div class="q ${st.s}"><i></i><div><b>${q.title}</b><span>${st.s === 'done' ? `Done, for ${who.name}` : st.s === 'ready' ? `Return to ${who.name}` : q.verb}</span></div><em>${st.s === 'done' ? '' : `${a} / ${b}`}</em></div>`; };
+    const g = this.game, Q = g.quests, next = g.spires.find((s) => !s.tuned), cur = Q.picked()?.q.id;
+    const row = (q) => {
+      const st = Q.state[q.id], [a, b] = Q.progress(q), who = g.people.get(q.giver).def;
+      if (st.s === 'done') return `<div class="q done"><i></i><div><b>${q.title}</b><span>Done, for ${who.name}</span></div><em></em></div>`;
+      const on = q.id === cur;
+      return `<button class="q ${st.s}${on ? ' on' : ''}" data-quest="${q.id}" aria-pressed="${on}"><i></i><div><b>${q.title}</b><span>${st.s === 'ready' ? `Return to ${who.name}` : q.verb}</span></div><em>${a} / ${b}</em></button>`;
+    };
     const active = Q.active, done = QUESTS.filter((q) => Q.state[q.id]?.s === 'done');
     const slain = g.slain ?? {}, met = MUTE.filter(([k]) => slain[k]);
     const mute = met.map(([k, name, what]) => `<div class="q done mute"><i></i><div><b>${name}</b><span>${what}</span></div><em>${slain[k]}</em></div>`).join('');
     this.el.journal.innerHTML = `<div class="col"><h3>The journey</h3>
         <div class="q main"><i></i><div><b>${g.objective}</b><span>${next ? `${g.spires.filter((s) => s.tuned).length} of ${g.spires.length} spires sing` : 'Every spire sings'}</span></div></div>
-        <h3>Asked of you</h3>${active.length ? active.map(row).join('') : '<p class="none">Nobody is waiting on you. The people of the Vale wake when their spire is tuned.</p>'}
+        <h3>Asked of you${active.length > 1 ? '<small>Choose one to follow</small>' : ''}</h3>${active.length ? active.map(row).join('') : '<p class="none">Nobody is waiting on you. The people of the Vale wake when their spire is tuned.</p>'}
         ${done.length ? `<h3>Done</h3>${done.map(row).join('')}` : ''}</div>
       <div class="col"><h3>The Vale<small>${g.completion}% of it seen to</small></h3><dl><dt>Lost notes</dt><dd>${g.notes.count} / ${g.notes.total}</dd><dt>Trials won</dt><dd>${g.trials.doneCount} / ${g.trials.list.length}</dd><dt>Reliquaries opened</dt><dd>${g.reliquaries.openCount} / ${g.reliquaries.list.length}</dd>${g.ended ? `<dt>Echoes answered</dt><dd>${(g.echoes ?? []).length} / ${g.spires.length}</dd>` : ''}<dt>Packs cleared</dt><dd>${g.wildDone.length} / 12</dd><dt>Song-crystals broken</dt><dd>${g.geodes.brokenCount} / ${g.geodes.list.length}</dd><dt>Chimes set right</dt><dd>${g.chimes.doneCount} / ${g.chimes.list.length}</dd><dt>Times fallen</dt><dd>${g.falls ?? 0}</dd><dt>People awake</dt><dd>${g.people.list.filter((n) => n.awake).length} / ${g.people.list.length}</dd><dt>Time in the Vale</dt><dd>${this._time(g.playTime ?? 0)}</dd></dl></div>
       <div class="col"><h3>The Mute<small>${met.length} of ${MUTE.length} kinds brought down</small></h3>${mute || '<p class="none">Nothing of them is known yet but that they stand where the song stopped.</p>'}</div>`;

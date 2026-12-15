@@ -170,6 +170,7 @@ export class Quests {
   constructor(game, pipe) {
     this.g = game; this.pipe = pipe;
     this.state = {};                 // id -> { s: 'active' | 'ready' | 'done', got: [spot indices] }
+    this.tracked = game.questTracked ?? null;
     this.items = [];                 // things standing in the world to be gathered
     this.group = new THREE.Group(); pipe.scene.add(this.group); this.shapes = {};
     // Things still to be gathered come back with a saved journey; so do the ones that stay
@@ -218,15 +219,34 @@ export class Quests {
     return [Math.min(q.need, g.notes.count), q.need];
   }
 
-  // What the interface shows under the main goal: the side quest nearest to done being done.
-  tracker() {
+  // Which active side quest is being followed: the one chosen in the journal, else the nearest.
+  picked() {
     const list = this.active;
     if (!list.length) return null;
+    if (this.tracked) {
+      const q = list.find((x) => x.id === this.tracked);
+      if (q) return { q, m: this._mark(q) };
+      this.tracked = null;
+    }
     const p = this.g.player.pos;
     let best = null, bd = 1e9;
     for (const q of list) { const m = this._mark(q); const d = m ? Math.hypot(m.x - p.x, m.z - p.z) : 5e3; if (d < bd) { bd = d; best = { q, m }; } }
-    const { q, m } = best, st = this.state[q.id], [a, b] = this.progress(q);
-    return { title: q.title, text: st.s === 'ready' ? `Return to ${this.g.people.get(q.giver).def.name}` : q.verb, count: st.s === 'ready' ? null : `${a} / ${b}`, mark: m };
+    return best;
+  }
+
+  track(id) {
+    if (!this.active.some((q) => q.id === id)) return false;
+    this.tracked = id;
+    this.g.save();
+    return true;
+  }
+
+  // What the interface shows under the main goal: the chosen side quest, else the nearest.
+  tracker() {
+    const pick = this.picked();
+    if (!pick) return null;
+    const { q, m } = pick, st = this.state[q.id], [a, b] = this.progress(q);
+    return { id: q.id, title: q.title, text: st.s === 'ready' ? `Return to ${this.g.people.get(q.giver).def.name}` : q.verb, count: st.s === 'ready' ? null : `${a} / ${b}`, mark: m };
   }
 
   // Where a quest wants the hero next.
@@ -284,6 +304,7 @@ export class Quests {
   _finish(q) {
     const g = this.g;
     this.state[q.id].s = 'done';
+    if (this.tracked === q.id) this.tracked = null;
     g.grant(q.reward);
     g.emit('quest', { phase: 'done', title: q.title, reward: q.reward });
   }
@@ -300,7 +321,7 @@ export class Quests {
         const st = this.state[it.q]; st.got.push(it.i);
         P.burst(it.x, it.y, it.z, 22, { speed: 3.6, life: 0.8, size: 0.05, color: [3.4, 3.0, 2.2], gravity: -1.2, drag: 1.5, up: 1.2 });
         g.vfx.wave(it.x, it.base + 0.08, it.z, { r0: 0.2, r1: sh.stay ? 5 : 3.2, life: 0.7, strength: 0.7, width: 0.1, color: [2.6, 2.1, 1.2] });
-        g.emit('quest', { phase: 'item', title: q.title, thing: q.thing, count: st.got.length, total: q.spots.length });
+        g.emit('quest', { phase: 'item', id: q.id, title: q.title, thing: q.thing, count: st.got.length, total: q.spots.length });
         this._check(q); g.save();
       }
       // Taken things fade out, except those that stay and take light instead.
