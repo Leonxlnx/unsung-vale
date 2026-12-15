@@ -320,12 +320,18 @@ input[type='range']::-moz-range-thumb { width: 11px; height: 11px; background: v
 #journey .col { flex: 1; min-width: 0; max-width: 520px; overflow: auto; padding-right: 12px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.22) transparent; }
 #journey .col h3:not(:first-child) { margin-top: 30px; }
 #journey .q { display: grid; grid-template-columns: 16px 1fr auto; gap: 14px; align-items: start; padding: 12px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
-#journey .q i { width: 7px; height: 7px; margin: 8px 0 0 3px; box-shadow: inset 0 0 0 1px var(--ink-2); transform: rotate(45deg); }
-#journey .q.main i, #journey .q.ready i { background: var(--gold); box-shadow: none; }
+#ui #journey button.q { width: 100%; text-align: left; cursor: pointer; transition: background 0.2s, border-color 0.2s; }
+#ui #journey button.q:hover { background: rgba(255, 255, 255, 0.04); }
+#ui #journey button.q.on { border-bottom-color: var(--gold-2); background: linear-gradient(90deg, rgba(231, 194, 125, 0.08), rgba(231, 194, 125, 0)); }
+#journey .q i { width: 7px; height: 7px; margin: 8px 0 0 3px; box-shadow: inset 0 0 0 1px var(--ink-2); transform: rotate(45deg); transition: background 0.2s, box-shadow 0.2s; }
+#journey .q.ready i { box-shadow: inset 0 0 0 1.4px var(--gold); }
+#journey .q.main i, #journey .q.on i { background: var(--gold); box-shadow: none; }
+#journey .q.on i { box-shadow: 0 0 0 3px rgba(231, 194, 125, 0.22); }
 #journey .q.done i { background: var(--ink-3); box-shadow: none; }
 #journey .q b { display: block; font-weight: 500; font-size: 16px; }
 #journey .q span { font-size: 14px; color: var(--ink-2); }
 #journey .q em { font-style: normal; font-size: 14px; color: var(--gold); font-variant-numeric: tabular-nums; padding-top: 2px; }
+#journey button.q:not(.on) em { color: var(--ink-2); }
 #journey .q.done b { color: var(--ink-2); font-weight: 400; }
 #journey .none, #journey .lead { color: var(--ink-2); font-size: 14.5px; line-height: 1.5; margin: 0 0 18px; max-width: 46ch; }
 #journey .resline { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; }
