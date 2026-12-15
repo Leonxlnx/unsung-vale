@@ -112,7 +112,12 @@ const onRoute = (x, z) => routes.some((r) => r.some((a, i) => {
   const b = r[i - 1], dx = a[0] - b[0], dz = a[1] - b[1], t = Math.max(0, Math.min(1, ((x - b[0]) * dx + (z - b[1]) * dz) / (dx * dx + dz * dz)));
   return Math.hypot(x - b[0] - dx * t, z - b[1] - dz * t) < 6;
 }));
-forest.populate((x, z) => onRoute(x, z) || clear.some(([cx, cz, r]) => (x - cx) * (x - cx) + (z - cz) * (z - cz) < r * r), [
+const inStream = (x, z) => POOLS.some((p) => {
+  const len = Math.hypot(p.out[0], p.out[1]) || 1, ux = p.out[0] / len, uz = p.out[1] / len;
+  const ax = (x - p.x) * ux + (z - p.z) * uz, ac = Math.abs(-(x - p.x) * uz + (z - p.z) * ux);
+  return ax > 0 && ax < 150 && ac < 7.5 && terrain.heightAt(x, z) < p.level + 0.35;
+});
+forest.populate((x, z) => onRoute(x, z) || inStream(x, z) || clear.some(([cx, cz, r]) => (x - cx) * (x - cx) + (z - cz) * (z - cz) < r * r), [
   { x: -531, z: -93, species: 'ember', scale: 1.3 }, { x: -533, z: -46, species: 'blossom', scale: 1.25 }, { x: -549, z: -34, species: 'elder', scale: 1.0 },
   { x: -356, z: -420, species: 'blossom', scale: 1.2 }, { x: -392, z: -376, species: 'ember', scale: 1.15 }, { x: 40, z: -520, species: 'blossom', scale: 1.2 },
   // A few old giants that stand well above the canopy and mark the sites from afar.
@@ -138,7 +143,7 @@ if (FILM) cover.lodBoost = 1.6;       // full blade density further out as well
 pipe.scene.add(cover.group);
 // Boulders under the cliffs and along the shore, stones in the meadows; none on the sites
 // or across the routes between them.
-const offLimits = (x, z) => onRoute(x, z) || clear.some(([cx, cz, r]) => (x - cx) * (x - cx) + (z - cz) * (z - cz) < (r + 4) * (r + 4));
+const offLimits = (x, z) => onRoute(x, z) || inStream(x, z) || clear.some(([cx, cz, r]) => (x - cx) * (x - cx) + (z - cz) * (z - cz) < (r + 4) * (r + 4));
 const rocks = new Rocks(pipe, terrain, offLimits);
 forest.addShrubs(offLimits);
 sites.planters.forEach(([x, y, z], i) => forest.addShrubAt(x, y - 0.1, z, 0.55 + 0.1 * (i % 3), 1 + (i % 2)));

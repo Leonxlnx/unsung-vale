@@ -10,7 +10,7 @@ import { LIGHTING } from '../engine/lighting.js';
 import { TextureForge, FORGE_LIB } from '../engine/forge.js';
 import { TERRAIN_MATERIALS } from './terrainMaterials.js';
 import { MEADOW_GLSL } from './meadow.js';
-import { WORLD } from './layout.js';
+import { POOLS, WORLD } from './layout.js';
 
 async function loadHeights(url, meta) {
   const res = await fetch(url);
@@ -203,6 +203,8 @@ ${LAYER_DEFINES}
 uniform sampler2D uNoise;
 uniform sampler2D uPathTex;
 uniform float uFrame;
+uniform vec4 uPools[7];
+uniform vec2 uPoolOut[7];
 in vec3 vWorld;
 ${MEADOW_GLSL}
 
@@ -292,7 +294,17 @@ void main() {
 
   // --- layer weights ---
   float cliff = smoothstep(0.3, 0.7, nm.a + (n2.r - 0.5) * 0.35);
-  float shore = (1.0 - smoothstep(0.5, 2.6, h + n2.g * 1.6)) * (1.0 - cliff);
+  float poolBed = 0.0;
+  if (cw > 0.0) {
+    for (int i = 0; i < 7; i++) {
+      vec2 dp = xz - uPools[i].xy, po = uPoolOut[i];
+      float al = dot(dp, po), ac = abs(dp.x * po.y - dp.y * po.x);
+      if ((length(dp) < uPools[i].z + 8.0 || (al > 0.0 && al < 150.0 && ac < 7.5)) && h > uPools[i].w - 4.2) {
+        poolBed = max(poolBed, 1.0 - smoothstep(-0.05, 0.38, h - uPools[i].w + n2.g * 0.25));
+      }
+    }
+  }
+  float shore = max(1.0 - smoothstep(0.5, 2.6, h + n2.g * 1.6), poolBed) * (1.0 - cliff);
   float snow = smoothstep(1000.0, 1450.0, h + n1.r * 520.0) * (1.0 - 0.75 * cliff);
   float ledge = smoothstep(0.5, 0.85, N.y + (n2.b - 0.5) * 0.3);
   float moss = cliff * ledge * smoothstep(0.35, 0.6, n1.g + n2.a * 0.3);
@@ -478,6 +490,8 @@ export class Terrain {
       uAO: { value: this.ao.texture },
       uTA: { value: this.layers.a }, uTB: { value: this.layers.b }, uNoise: { value: this.noise.texture },
       uPathTex: { value: null },
+      uPools: { value: POOLS.map((p) => new THREE.Vector4(p.x, p.z, p.r, p.level)) },
+      uPoolOut: { value: POOLS.map((p) => { const l = Math.hypot(p.out[0], p.out[1]) || 1; return new THREE.Vector2(p.out[0] / l, p.out[1] / l); }) },
     };
     this.pathMask = new THREE.WebGLRenderTarget(2048, 2048, { depthBuffer: false, type: THREE.UnsignedByteType, format: THREE.RGFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
     this.surfaceUniforms.uPathTex.value = this.pathMask.texture;

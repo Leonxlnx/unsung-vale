@@ -22,7 +22,8 @@ uniform sampler2D uPathTex;
 uniform vec3 uWind;
 uniform float uTime;
 uniform float uFadeDist;
-uniform vec4 uPools[7];     // xz: centre, z: radius, w: water level of each mesa-top pool
+uniform vec4 uPools[7];     // xy: centre, z: radius, w: water level of each mesa-top pool
+uniform vec2 uPoolOut[7];   // unit outflow direction of each mesa-top pool
 ${MEADOW_GLSL}
 // x: height above sea level, y: growth 0..1 (0 = nothing grows here), z: macro tone,
 // w: meadow family (lush to dry). clover is set to how much of a low clover patch this is.
@@ -35,10 +36,12 @@ vec4 groundInfo(vec2 xz) {
   vec4 n2 = textureLod(uNoise, xz / 57.0 + 0.31, 0.0);
   float cliff = smoothstep(0.3, 0.7, nm.a + (n2.r - 0.5) * 0.35);
   float soil = smoothstep(0.66, 0.8, n2.r);
-  // Grass comes down close to the lake shore; nothing grows under the water of a pool.
+  // Grass comes down close to the lake shore; nothing grows under the water of a pool or its outflow stream.
   float grow = (1.0 - smoothstep(0.02, 0.2, cliff)) * smoothstep(0.7, 1.5, h) * (1.0 - soil * 0.85);
   for (int i = 0; i < 7; i++) {
-    if (h < uPools[i].w + 0.25 && distance(xz, uPools[i].xy) < uPools[i].z + 8.0) grow = 0.0;
+    vec2 d = xz - uPools[i].xy, o = uPoolOut[i];
+    float along = dot(d, o), across = abs(d.x * o.y - d.y * o.x);
+    if (h < uPools[i].w + 0.25 && (length(d) < uPools[i].z + 8.0 || (along > 0.0 && along < 150.0 && across < 7.5))) grow = 0.0;
   }
   grow *= step(max(abs(xz.x), abs(xz.y)), CORE_SIZE * 0.45);
   grow *= 1.0 - smoothstep(0.25, 0.7, textureLod(uPathTex, xz / CORE_SIZE + 0.5, 0.0).r);
@@ -189,6 +192,7 @@ export class GroundCover {
       ...pipe.lit(), uNCore: terrain.surfaceUniforms.uNCore, uNoise: terrain.surfaceUniforms.uNoise, uPathTex: terrain.surfaceUniforms.uPathTex,
       uWind: { value: wind }, uFadeDist: this.fade,
       uPools: { value: POOLS.map((p) => new THREE.Vector4(p.x, p.z, p.r, p.level)) },
+      uPoolOut: { value: POOLS.map((p) => { const l = Math.hypot(p.out[0], p.out[1]) || 1; return new THREE.Vector2(p.out[0] / l, p.out[1] / l); }) },
     };
 
     // One clump = three tapered blades of five vertices each.
