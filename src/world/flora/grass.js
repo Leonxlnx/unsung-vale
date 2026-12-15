@@ -181,7 +181,7 @@ export class GroundCover {
   constructor(pipe, terrain, leafAtlas, wind, opts = {}) {
     this.pipe = pipe;
     this.radius = opts.radius ?? 72;
-    this.n = Math.ceil((this.radius * 2) / CELL);
+    this.n = Math.ceil((this.radius * 2) / CELL) + 1;
     const rnd = mulberry32(4242);
     const D = pipe.depthDefines;
     this.fade = { value: this.radius };
@@ -208,7 +208,6 @@ export class GroundCover {
       g.setIndex(idx);
       g.setAttribute('iBlade', instAttr);
       g.instanceCount = count;
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(CELL / 2, 0, CELL / 2), CELL);
       return g;
     };
     this.grassGeo = [mkGeo(perCell), mkGeo(Math.round(perCell * 0.42)), mkGeo(Math.round(perCell * 0.17))];
@@ -229,7 +228,6 @@ export class GroundCover {
     fg.setIndex(fidx);
     fg.setAttribute('iBlade', new THREE.InstancedBufferAttribute(finst, 4));
     fg.instanceCount = fCount;
-    fg.boundingSphere = new THREE.Sphere(new THREE.Vector3(FCELL / 2, 0, FCELL / 2), FCELL);
     this.flowerMat = new THREE.ShaderMaterial({
       vertexShader: FLOWER_VERT, fragmentShader: FLOWER_FRAG, defines: D, side: THREE.DoubleSide,
       uniforms: { ...uniforms, uLeaves: { value: leafAtlas } },
@@ -239,34 +237,61 @@ export class GroundCover {
     this.cells = [];
     for (let j = 0; j < this.n; j++) for (let i = 0; i < this.n; i++) {
       const mesh = new THREE.Mesh(this.grassGeo[0], this.grassMat);
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
-      this.cells.push({ i, j, mesh, size: CELL, n: this.n, grass: true });
+      this.cells.push({ i, j, mesh, size: CELL, n: this.n, grass: true, ci: NaN, cj: NaN, y0: 0, y1: 0 });
     }
     const fn = Math.ceil((this.radius * 2) / FCELL) + 1;
     for (let j = 0; j < fn; j++) for (let i = 0; i < fn; i++) {
       const mesh = new THREE.Mesh(fg, this.flowerMat);
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
-      this.cells.push({ i, j, mesh, size: FCELL, n: fn, grass: false });
+      this.cells.push({ i, j, mesh, size: FCELL, n: fn, grass: false, ci: NaN, cj: NaN, y0: 0, y1: 0 });
     }
     this.terrain = terrain;
   }
 
   update(camera) {
     const cam = _v.setFromMatrixPosition(camera.matrixWorld), k = this.scale ?? 1;
+    const reach = Math.max(this.fade.value, this.radius * k);
+    _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_pm, camera.coordinateSystem, camera.reversedDepth);
+    const half = this.terrain.regionSize / 2, pyr = this.terrain.pyr;
     for (const c of this.cells) {
       // Each mesh always serves the cells congruent to its index, so nothing ever reshuffles.
       const S = c.size, n = c.n, bi = Math.floor(cam.x / S) - (n >> 1), bj = Math.floor(cam.z / S) - (n >> 1);
       const ci = bi + ((((c.i - bi) % n) + n) % n), cj = bj + ((((c.j - bj) % n) + n) % n);
       const x = ci * S, z = cj * S, cx = x + S / 2, cz = z + S / 2;
-      const y = this.terrain.heightAt(cx, cz);
-      const d = Math.hypot(cx - cam.x, cz - cam.z, y - cam.y);
-      const vis = d < this.radius * k + S && y > 0.5;
-      c.mesh.visible = vis;
-      if (!vis) continue;
-      if (c.grass) c.mesh.geometry = this.grassGeo[d < 30 * k ? 0 : d < 52 * k ? 1 : 2];
-      c.mesh.position.set(x, y, z);
-      c.mesh.updateMatrixWorld();
+      if (c.ci !== ci || c.cj !== cj) {
+        c.ci = ci; c.cj = cj;
+        const P = pyr[c.grass ? 0 : 1], pi = ci + half / S, pj = cj + half / S;
+        if (P && pi >= 0 && pi < P.n && pj >= 0 && pj < P.n) {
+          const o = pj * P.n + pi;
+          c.y0 = P.mn[o]; c.y1 = P.mx[o];
+        } else {
+          const y = this.terrain.heightAt(cx, cz);
+          c.y0 = y - S; c.y1 = y + S;
+        }
+        c.mesh.position.set(x, (c.y0 + c.y1) * 0.5, z);
+        c.mesh.updateMatrix();
+        c.mesh.updateMatrixWorld(true);
+      }
+      if (c.y1 <= 0.6) { c.mesh.visible = false; continue; }
+      const dx = Math.max(x - 1.5 - cam.x, 0, cam.x - (x + S + 1.5));
+      const dy = Math.max(c.y0 - 0.5 - cam.y, 0, cam.y - (c.y1 + 1.5));
+      const dz = Math.max(z - 1.5 - cam.z, 0, cam.z - (z + S + 1.5));
+      if (dx * dx + dy * dy + dz * dz > (reach + 1.5) * (reach + 1.5)) { c.mesh.visible = false; continue; }
+      _box.min.set(x - 1.5, c.y0 - 0.5, z - 1.5);
+      _box.max.set(x + S + 1.5, c.y1 + 1.5, z + S + 1.5);
+      if (!_frustum.intersectsBox(_box)) { c.mesh.visible = false; continue; }
+      c.mesh.visible = true;
+      if (c.grass) {
+        const dLod = Math.hypot(cx - cam.x, cz - cam.z, dy);
+        c.mesh.geometry = this.grassGeo[dLod < 30 * k ? 0 : dLod < 52 * k ? 1 : 2];
+      }
     }
   }
 }
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3(), _pm = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _box = new THREE.Box3();
