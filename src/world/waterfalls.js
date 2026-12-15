@@ -46,12 +46,12 @@ void main() {
   float edge = 1.0 - smoothstep(0.55, 1.0, abs(across) + (n - 0.5) * 0.5);
   float mass = n * 0.72 + strands * 0.4;
   float body = smoothstep(0.3 + 0.22 * breakup, 0.56 + 0.16 * breakup, mass) * edge;
-  float lip = 1.0 - smoothstep(0.0, 5.0, along);
-  float alpha = saturate(body * (0.97 - 0.28 * breakup) + lip * edge * 0.8);
+  float lip = 1.0 - smoothstep(0.0, 5.5, along);
+  float alpha = saturate(body * (0.97 - 0.28 * breakup) + lip * edge * 0.96) * smoothstep(0.0, 1.6, along);
   // Fade into whatever the water meets so there is no hard line at the cliff or the lake.
   float sceneZ = texture(uLinDepth, gl_FragCoord.xy / uResolution).r;
   float viewZ = -(viewMatrix * vec4(vWorld, 1.0)).z;
-  alpha *= saturate((sceneZ - viewZ) * 0.8 + 0.25);
+  alpha *= saturate((sceneZ - viewZ) * 0.85 + 0.78 * lip * smoothstep(0.4, 1.6, along));
   if (alpha < 0.01) discard;
   vec3 V = normalize(cameraPosition - vWorld);
   float vis = sunVisibility(vWorld + uSunDir * 1.5);
@@ -132,7 +132,7 @@ export class Waterfalls {
     const mist = [];
     const rnd = mulberry32(31337);
 
-    const addFall = (x0, z0, dx, dz, width, lip, v0 = 2.6) => {
+    const addFall = (x0, z0, dx, dz, width, lip, v0 = 2.6, clearance = 0.25) => {
       // Walk outward from the rim: the water follows a ballistic arc unless the rock is higher.
       const T = terrain, pts = [];
       let s = 0, len = 0, prev = null, landed = null;
@@ -140,14 +140,14 @@ export class Waterfalls {
         const x = x0 + dx * s, z = z0 + dz * s;
         const g = T.heightAt(x, z);
         const tFall = s / v0;
-        const y = Math.max(lip - 4.905 * tFall * tFall, g + 0.25);
+        const y = Math.max(lip - 4.905 * tFall * tFall, g + clearance);
         const p = [x, y, z];
         if (prev) len += Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
         pts.push({ p, len });
         prev = p;
         if (y <= 0.4 || (i > 6 && g > y - 0.3 && g < 3)) { landed = p; break; }
         // Once it has reached gentle ground well below the rim, the fall is over.
-        if (i > 10 && y <= g + 0.3 && T.heightAt(x + dx * 4, z + dz * 4) > g - 1.2) { landed = p; break; }
+        if (i > 10 && y <= g + clearance + 0.05 && T.heightAt(x + dx * 4, z + dz * 4) > g - 1.2) { landed = p; break; }
         s += y > g + 1 ? 0.35 : 1.2;
       }
       if (pts.length < 4 || len < 12) return null;
@@ -170,15 +170,75 @@ export class Waterfalls {
       return end;
     };
 
-    // Named falls from the pools.
+    // Named falls from the pools, contoured across 5 columns so diagonal cliff rims meet the stream lip seamlessly.
+    const COLS = [-1, -0.5, 0, 0.5, 1], NC = COLS.length;
     for (const p of POOLS) {
-      const [ox, oz] = p.out;
-      // Find where the outflow channel meets the cliff edge.
-      let s = p.r;
-      while (s < 170 && terrain.heightAt(p.x + ox * s, p.z + oz * s) > p.level - 2.2) s += 1;
-      addFall(p.x + ox * (s - 1.5), p.z + oz * (s - 1.5), ox, oz, 13, p.level - 0.5);
+      const len = Math.hypot(p.out[0], p.out[1]) || 1, ox = p.out[0] / len, oz = p.out[1] / len;
+      const px = -oz, pz = ox, width = 12.6, v0 = 2.6, clearance = 0.42;
+      const probeRim = (u) => {
+        let s = 8;
+        while (s < 170 && terrain.heightAt(p.x + ox * s + px * u, p.z + oz * s + pz * u) > p.level - 4.0) s += 0.5;
+        return s;
+      };
+      const sCenter = probeRim(0);
+      const colRims = COLS.map((ac) => {
+        const sr = probeRim(ac * width * 0.38);
+        return Math.max(sCenter - 6, Math.min(sCenter + 6, sr));
+      });
+      const colLips = colRims.map((sr) => p.level - (sr > p.r + 4 ? 0.004 * (sr - (p.r - 4)) : 0) - 0.28);
+
+      const rows = [], colLen = new Float64Array(NC), prevRow = new Array(NC).fill(null);
+      let dRim = -1.4, landed = null;
+      for (let i = 0; i < 400; i++) {
+        const blend = Math.max(0, Math.min(1, dRim / 14));
+        const sb = blend * blend * (3 - 2 * blend);
+        const sAir = Math.max(0, dRim + 0.8), tFall = sAir / v0;
+        const w = width * (0.39 + 0.23 * Math.min(1, colLen[2] / 20));
+        const row = new Array(NC);
+        for (let c = 0; c < NC; c++) {
+          const sc = (colRims[c] + dRim) * (1 - sb) + (sCenter + dRim) * sb;
+          const u = COLS[c] * w;
+          const x = p.x + ox * sc + px * u, z = p.z + oz * sc + pz * u;
+          const g = terrain.heightAt(x, z);
+          const y = Math.max(colLips[c] - 4.905 * tFall * tFall, g + clearance);
+          const pt = [x, y, z];
+          if (prevRow[c]) colLen[c] += Math.hypot(pt[0] - prevRow[c][0], pt[1] - prevRow[c][1], pt[2] - prevRow[c][2]);
+          prevRow[c] = pt;
+          row[c] = { p: pt, len: colLen[c], g };
+        }
+        rows.push(row);
+        const mid = row[2];
+        if (mid.p[1] <= 0.4 || (i > 6 && mid.g > mid.p[1] - 0.3 && mid.g < 3)) { landed = mid.p; break; }
+        if (i > 10 && mid.p[1] <= mid.g + clearance + 0.05 && terrain.heightAt(mid.p[0] + ox * 4, mid.p[2] + oz * 4) > mid.g - 1.2) { landed = mid.p; break; }
+        dRim += mid.p[1] > mid.g + 1 ? 0.35 : 1.2;
+      }
+      if (rows.length >= 4 && colLen[2] >= 12) {
+        const base = pos.length / 3;
+        for (const row of rows) {
+          for (let c = 0; c < NC; c++) {
+            const { p: pt, len: l } = row[c];
+            pos.push(pt[0] + ox * 0.55, pt[1], pt[2] + oz * 0.55);
+            info.push(COLS[c], l, Math.max(colLen[c], 1));
+          }
+        }
+        for (let i = 0; i < rows.length - 1; i++) {
+          for (let c = 0; c < NC - 1; c++) {
+            const a = base + i * NC + c, b = a + NC;
+            idx.push(a, a + 1, b, a + 1, b + 1, b);
+          }
+        }
+        const end = landed ?? rows[rows.length - 1][2].p, lip = colLips[2], drop = lip - end[1];
+        const nMist = Math.min(44, Math.round(10 + drop / 5));
+        for (let i = 0; i < nMist; i++) mist.push([end[0] + (rnd() - 0.5) * width * 1.6, end[1] + 1 + rnd() * 3, end[2] + (rnd() - 0.5) * width * 1.6, width * (1.3 + rnd() * 1.5) + drop * 0.03, rnd(), 0.9 + rnd() * 1.6, 0.4 + rnd(), 7 + rnd() * 6]);
+        const midPt = rows[Math.floor(rows.length * 0.55)][2].p;
+        for (let i = 0; i < 5; i++) mist.push([midPt[0] + ox * 2, midPt[1] - rnd() * drop * 0.25, midPt[2] + oz * 2, width * (1 + rnd()), rnd(), -1.5 - rnd() * 2, 0.6 + rnd(), 6 + rnd() * 5]);
+        this.falls.push({ top: [p.x + ox * (sCenter - 1.8), lip, p.z + oz * (sCenter - 1.8)], end, width, drop });
+      }
       // Thinner side strands a little way along the rim.
-      for (const k of [-1, 1]) addFall(p.x + ox * (s - 1.5) - oz * k * 15, p.z + oz * (s - 1.5) + ox * k * 15, ox, oz, 4.5, p.level - 1.2, 2.0);
+      for (const k of [-1, 1]) {
+        const sSide = probeRim(k * 15);
+        if (sSide < 165) addFall(p.x + ox * (sSide - 0.8) + px * k * 15, p.z + oz * (sSide - 0.8) + pz * k * 15, ox, oz, 4.5, p.level - 1.2, 2.0);
+      }
     }
     // Far falls: off the valley-facing rims of the outer mesas.
     for (const m of mesas) {

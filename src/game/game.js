@@ -260,9 +260,20 @@ export class Game {
     }
   }
 
-  // Dust and grass thrown up by the hero's feet: at a sprint, in a roll, on a hard landing.
+  // Dust and grass thrown up by the hero's feet (or water droplets when wading): at a sprint, in a roll, on a hard landing.
   _dust(n, speed, back = 0) {
-    const p = this.player, stone = p.pos.y - this.terrain.heightAt(p.pos.x, p.pos.z) > 0.25, f = p.facing;
+    const p = this.player, f = p.facing;
+    if (Number.isFinite(p.water) && p.water > p.pos.y + 0.06) {
+      const y = p.water + 0.02;
+      this.vfx.wave(p.pos.x, y, p.pos.z, { r0: 0.15, r1: 1.35, life: 0.75, strength: 0.38, width: 0.12, color: [0.5, 0.6, 0.62] });
+      for (let k = 0; k < n + 1; k++) {
+        const a = Math.random() * 6.283;
+        this.particles.spawn(p.pos.x + Math.cos(a) * 0.22, y, p.pos.z + Math.sin(a) * 0.22,
+          { vel: [Math.cos(a) * speed - f.x * back * 0.6, 1.4 + Math.random() * 2.0, Math.sin(a) * speed - f.z * back * 0.6], life: 0.42, size: 0.04, color: [1.3, 1.5, 1.6], gravity: 11, drag: 0.8, streak: 0.04 });
+      }
+      return;
+    }
+    const stone = p.pos.y - this.terrain.heightAt(p.pos.x, p.pos.z) > 0.25;
     const col = stone ? [0.55, 0.5, 0.44] : [0.3, 0.42, 0.14];
     for (let k = 0; k < n; k++) {
       const a = Math.random() * 6.283;

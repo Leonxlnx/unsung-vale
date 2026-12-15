@@ -85,11 +85,21 @@ export class CollisionWorld {
 
   groundHeight(x, z) { return this.terrain.heightAt(x, z); }
 
-  // Height of the water surface over (x, z): the lake at sea level, or a pool on a mesa.
+  // Height of the water surface over (x, z): the lake at sea level, or a pool / outflow stream on a mesa.
   // Returns -Infinity where the ground is dry.
   waterLevel(x, z) {
     const g = this.terrain.heightAt(x, z);
-    for (const p of POOLS) { const dx = x - p.x, dz = z - p.z; if (dx * dx + dz * dz < p.r * p.r && g < p.level) return p.level; }
+    for (const p of POOLS) {
+      if (g >= p.level || g < p.level - 4.2) continue;
+      const dx = x - p.x, dz = z - p.z;
+      if (dx * dx + dz * dz < p.r * p.r) return p.level;
+      const len = Math.hypot(p.out[0], p.out[1]) || 1, ux = p.out[0] / len, uz = p.out[1] / len;
+      const along = dx * ux + dz * uz, across = Math.abs(-dx * uz + dz * ux);
+      if (along > 0 && along < 150 && across < 6.5) {
+        const surf = p.level - 0.004 * Math.max(0, along - (p.r - 4));
+        if (g < surf) return surf;
+      }
+    }
     return g < WORLD.waterLevel ? WORLD.waterLevel : -Infinity;
   }
 
