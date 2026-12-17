@@ -508,6 +508,7 @@ export class Enemies {
         for (const e of this.list) { if (!e.alive || e.state === 'dormant') continue; const dd = e.pos.distanceTo(p.pos); if (dd < bd && dd < 40) { bd = dd; best = e; } }
         const aim = best ? best.center.sub(p.pos).normalize() : p.vel.clone().normalize().negate();
         p.vel.copy(aim).multiplyScalar(30); p.back = true; p.life = 2.5; p.damage = Math.round(p.damage * 3.2);
+        player.noteHit?.(true);
         this.events.push({ type: 'returned', pos: p.pos.clone(), group: p.group });
       }
       if (p.back) {

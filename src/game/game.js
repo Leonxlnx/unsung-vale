@@ -707,6 +707,7 @@ export class Game {
       if (this.riposteT > 0) { this.riposteT = 0; this._ripUntil = this.time + 0.2; }
       const rip = this.time < (this._ripUntil ?? 0), heavy = p.comboStep >= 2 || rip;
       if (this.enemies.hit(e, a.dmg * p.power * (rip ? 1.7 : 1) * (1 + 0.08 * this.cadenceLevel) * ({ gentle: 1, hard: 0.8 }[this.cine ? 'gentle' : this.challenge] ?? 0.9), p.pos, heavy)) {
+        p.noteHit(true);
         if (rip) { const c0 = e.center ?? e.pos; this.vfx.wave(c0.x, c0.y, c0.z, { kind: 1, r0: 0.3, r1: 3.2, life: 0.32, strength: 1.5, width: 0.08, color: [4.2, 3.6, 2.4] }); this.flash = Math.max(this.flash, 0.2); this.emit('riposte', { enemy: e }); }
         this._cadence(heavy ? 2 : 1, e);
         this.hitStop = heavy ? 0.11 : 0.06;
@@ -719,7 +720,7 @@ export class Game {
         this.vfx.wave(c.x, hy, c.z, { kind: 1, r0: 0.2, r1: heavy ? 2.4 : 1.5, life: heavy ? 0.26 : 0.18, strength: heavy ? 0.9 : 0.55, width: 0.18, color: [1.1, 0.85, 0.5] });
         if (heavy) this.vfx.wave(e.pos.x, e.pos.y + 0.08, e.pos.z, { r0: 0.4, r1: 4.5, life: 0.45, strength: 0.8, width: 0.1, color: [2.6, 1.9, 0.9] });
         this.emit('hit', { heavy, enemy: e });
-      }
+      } else p.noteHit(false);
     }
   }
 
@@ -810,10 +811,12 @@ export class Game {
     if (e.type === 'land') this.hero?.onLand(e.fell ?? 0);
     if (e.type === 'land' && e.fell > 0.8 && !this.cine) this._dust(Math.min(14, 4 + Math.round(e.fell * 2)), 2.2);
     if (e.type === 'roll' && !this.cine) this._dust(9, 1.6, 2.5);
+    let plungeLanded = false;
     if (e.type === 'plunge' && this.finisher?.dived) {
       // It lands: whatever the thing had left goes at once, and the whole court knows.
       const q = this.finisher.e; this.finisher = null;
       if (q.alive && q.pos.distanceTo(p.pos) < 7) {
+        plungeLanded = true;
         const c = q.center.clone();
         q.ward = 0; q.shelled = false; q.hp = 1; this.enemies.hit(q, 9999, p.pos, true);
         for (const [dl, r, s] of [[0, 9, 1.8], [0.12, 14, 1.2], [0.28, 20, 0.8]]) this.vfx.wave(q.pos.x, q.pos.y + 0.1, q.pos.z, { r0: 0.5, r1: r, life: 0.9, strength: s, width: 0.06, color: [3.6, 2.7, 1.2], delay: dl });
@@ -831,8 +834,9 @@ export class Game {
       for (const en of this.enemies.list) {
         if (!en.alive || en.state === 'dormant' || Math.abs(en.pos.y - p.pos.y) > 3) continue;
         const d = en.pos.distanceTo(p.pos) - en.def.radius;
-        if (d < P.radius) this.enemies.hit(en, Math.round((P.dmg + Math.min(40, e.height * 3)) * p.power * (1 - 0.5 * Math.max(0, d) / P.radius)), p.pos, true);
+        if (d < P.radius) { plungeLanded = true; this.enemies.hit(en, Math.round((P.dmg + Math.min(40, e.height * 3)) * p.power * (1 - 0.5 * Math.max(0, d) / P.radius)), p.pos, true); }
       }
+      if (plungeLanded) p.noteHit(true); else if (!this.cine) p.whiff(TUNE.plunge.missCost);
       this.vfx.wave(x, y, z, { r0: 0.4, r1: P.radius * 1.5, life: 0.6, strength: 1.6 * power, width: 0.08, color: [3.2, 2.3, 1.0] });
       this.vfx.wave(x, y, z, { r0: 0.4, r1: P.radius * 1.05, life: 0.7, strength: 1.0 * power, width: 0.1, color: [2.0, 1.5, 0.7], delay: 0.1 });
       this.vfx.wave(x, y + 1.0, z, { kind: 1, r0: 0.4, r1: P.radius * 0.8, life: 0.35, strength: 1.2 * power, width: 0.12, color: [1.4, 1.1, 0.6] });
