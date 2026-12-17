@@ -33,7 +33,7 @@ const held = () => { try { return sessionStorage.getItem('uvHold') === '1'; } ca
 // Somebody is at the controls (not a script driving the page, not the film).
 const manned = () => !game.cine && !game.input.puppet && !navigator.webdriver && !params.get('capture');
 // Lets the browser paint the progress bar between the heavy construction steps.
-const TIPS = ['A bolt met with the blade goes back where it came from.', 'Blows landed without one taken build cadence. One hit and it is lost.', 'R hums the refrain and mends you. It comes back at spires, bells and pylons.', 'A blow slipped at the last instant opens a riposte.', 'A chorister\'s ward goes when the singer is broken.', 'There is a reliquary on every mesa, off the paths.', 'Light blows ring off a warden\'s wall of shards. A heavy one cracks it.', 'H holds the world still for a picture.'];
+const TIPS = ['A bolt met with the blade goes back where it came from.', 'Blows landed without one taken build cadence. One hit and it is lost.', 'R hums the refrain and mends you. It comes back at spires, bells and pylons.', 'A blow slipped at the last instant saves breath and opens a riposte.', 'Running spends no breath, though you must ease off to catch it; a missed swing spends far more than a true one.', 'A chorister\'s ward goes when the singer is broken.', 'There is a reliquary on every mesa, off the paths.', 'Light blows ring off a warden\'s wall of shards. A heavy one cracks it.', 'H holds the world still for a picture.'];
 let tipN = Math.floor(Math.random() * TIPS.length);
 const stage = (p, text) => new Promise((resolve) => {
   (window.__boot ??= []).push([text, Math.round(performance.now())]);

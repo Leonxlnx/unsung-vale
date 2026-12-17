@@ -6,22 +6,22 @@ export const TUNE = {
   radius: 0.36, height: 1.82,
   walk: 1.7, run: 5.2, sprint: 7.8, accel: 26, airAccel: 9, turn: 12,
   gravity: 23, jump: 7.6, coyote: 0.12, buffer: 0.14,
-  rollTime: 0.62, rollSpeed: 9.4, rollCost: 22, rollIFrames: [0.06, 0.44],
-  staminaMax: 100, staminaRegen: 26, staminaDelay: 0.7, sprintCost: 9, jumpCost: 6,
+  rollTime: 0.62, rollSpeed: 9.4, rollCost: 15, evadeRefund: 9, rollIFrames: [0.06, 0.44],
+  staminaMax: 100, staminaRegen: 26, staminaDelay: 0.7, sprintCost: 0, jumpCost: 10,
   healthMax: 100,
-  // Light combo steps: duration, active window, damage, lunge, stamina.
+  // Light combo steps: duration, active window, damage, lunge, breath on hit, extra breath on miss.
   combo: [
-    { t: 0.46, hit: [0.14, 0.27], dmg: 18, lunge: 3.2, cost: 9, arc: 1.5, reach: 2.5 },
-    { t: 0.46, hit: [0.13, 0.26], dmg: 21, lunge: 3.2, cost: 9, arc: 1.5, reach: 2.5 },
-    { t: 0.7, hit: [0.22, 0.42], dmg: 36, lunge: 4.2, cost: 14, arc: 6.3, reach: 2.9 },
+    { t: 0.46, hit: [0.14, 0.27], dmg: 18, lunge: 3.2, cost: 6, missCost: 9, arc: 1.5, reach: 2.5 },
+    { t: 0.46, hit: [0.13, 0.26], dmg: 21, lunge: 3.2, cost: 6, missCost: 9, arc: 1.5, reach: 2.5 },
+    { t: 0.7, hit: [0.22, 0.42], dmg: 36, lunge: 4.2, cost: 10, missCost: 12, arc: 6.3, reach: 2.9 },
   ],
-  heavy: { t: 0.86, hit: [0.33, 0.46], dmg: 58, lunge: 5.2, cost: 26, arc: 1.3, reach: 3.2 },
+  heavy: { t: 0.86, hit: [0.33, 0.46], dmg: 58, lunge: 5.2, cost: 18, missCost: 18, arc: 1.3, reach: 3.2 },
   pulseCooldown: 9, pulseRadius: 8.5,
   // Falling strike: a turn in the air, then straight down blade first.
-  plunge: { cost: 16, hang: 0.26, dive: 30, radius: 3.8, dmg: 34, recover: 0.5 },
-  swim: 2.7, swimFast: 4.0, swimCost: 5, swimDepth: 1.18,      // he floats with the water this far up his body
+  plunge: { cost: 11, missCost: 13, hang: 0.26, dive: 30, radius: 3.8, dmg: 34, recover: 0.5 },
+  swim: 2.7, swimFast: 4.0, swimCost: 0, swimDepth: 1.18,      // he floats with the water this far up his body
   // Sprinting strike: the run carried into a full turn of the blade.
-  dash: { t: 0.7, hit: [0.2, 0.42], dmg: 46, lunge: 13, cost: 18, arc: 6.3, reach: 3.0 },
+  dash: { t: 0.7, hit: [0.2, 0.42], dmg: 46, lunge: 13, cost: 12, missCost: 14, arc: 6.3, reach: 3.0 },
   // The refrain: he hums the note he carries and it mends him. A few to a journey between
   // places of rest; it takes a moment in which he cannot move or strike.
   refrain: { time: 0.95, at: 0.55, heal: 0.45, charges: 3 },
@@ -77,11 +77,19 @@ export class Player {
   get facing() { return _v.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
   emit(type, data) { this.events.push({ type, ...data }); }
 
-  setState(s) { this.state = s; this.stateTime = 0; }
+  setState(s) { this.state = s; this.stateTime = 0; if (s === 'roll') this.rollEvaded = false; }
 
   damage(amount, from) {
     if (this.state === 'dead' || this.invulnerable > 0) return false;
-    if (this.state === 'roll' && this.stateTime > TUNE.rollIFrames[0] && this.stateTime < TUNE.rollIFrames[1]) { this.emit('evade'); return false; }
+    if (this.state === 'roll' && this.stateTime > TUNE.rollIFrames[0] && this.stateTime < TUNE.rollIFrames[1]) {
+      if (!this.rollEvaded) {
+        this.rollEvaded = true;
+        this.stamina = Math.min(this.staminaMax, this.stamina + TUNE.evadeRefund);
+        this.staminaWait = Math.min(this.staminaWait, TUNE.staminaDelay * 0.65);
+      }
+      this.emit('evade');
+      return false;
+    }
     this.health = Math.max(0, this.health - amount);
     // Second wind: once in a life, a blow that should have ended him does not.
     if (this.health <= 0 && this.skills.has('wind') && !this.windUsed) { this.windUsed = true; this.health = Math.round(this.healthMax * 0.3); this.invulnerable = 1.6; this.sinceHurt = 0; this.emit('wind'); return true; }
@@ -97,15 +105,30 @@ export class Player {
   }
 
   spend(cost) {
-    if (this.stamina < Math.min(cost, 8)) return false;
+    if (cost <= 0) return true;
+    if (this.stamina < Math.min(cost, 6)) return false;
     this.stamina = Math.max(0, this.stamina - cost);
     this.staminaWait = TUNE.staminaDelay;
     return true;
   }
 
+  // A blow that connects settles into its mark; an empty swing wrenches more breath out of him.
+  noteHit(clean = true) {
+    this.attackLanded = true;
+    if (clean) this.staminaWait = Math.min(this.staminaWait, TUNE.staminaDelay * 0.78);
+  }
+
+  whiff(extra) {
+    if (!(extra > 0) || this.film) return;
+    this.stamina = Math.max(0, this.stamina - extra);
+    this.staminaWait = Math.max(this.staminaWait, TUNE.staminaDelay * 1.2);
+    this.emit('whiff', { cost: extra });
+  }
+
   startAttack(desc, index) {
     if (!this.spend(desc.cost)) return false;
     this.attack = desc; this.comboStep = index; this.attackQueued = false; this.hitDone.clear();
+    this.attackLanded = false; this.whiffChecked = false;
     this.setState('attack');
     // Turn toward the lock target or the stick before committing.
     const want = this._wish.lengthSq() > 0.04 ? this._wish : this.facing;
@@ -124,6 +147,16 @@ export class Player {
   // True while the blade can hurt something.
   get attackActive() { return this.state === 'attack' && this.attack && this.stateTime >= this.attack.hit[0] && this.stateTime <= this.attack.hit[1]; }
 
+  _tickStamina(dt) {
+    const airborne = this.state !== 'swim' && this.state !== 'ride' && !this.grounded && this.coyote <= 0;
+    if (this.sprinting || this.swimFast || airborne) {
+      this.staminaWait = Math.max(this.staminaWait, 0.18);
+      return;
+    }
+    if (this.staminaWait > 0) this.staminaWait -= dt;
+    else this.stamina = Math.min(this.staminaMax, this.stamina + TUNE.staminaRegen * (this.charms.has('reed') ? 1.34 : 1) * dt);
+  }
+
   update(dt, input, camYaw) {
     const T = TUNE;
     this.stateTime += dt;
@@ -131,7 +164,6 @@ export class Player {
     this.pulseTimer = Math.max(0, this.pulseTimer - dt);
     this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     this.dodgeBuffer = Math.max(0, this.dodgeBuffer - dt);
-    if (this.staminaWait > 0) this.staminaWait -= dt; else this.stamina = Math.min(this.staminaMax, this.stamina + T.staminaRegen * (this.charms.has('reed') ? 1.34 : 1) * dt);
 
     // Movement wish in world space, relative to the camera.
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
@@ -140,9 +172,9 @@ export class Player {
     const wishLen = Math.min(1, wish.length());
     if (wishLen > 1e-3) wish.multiplyScalar(1 / wish.length());
 
-    if (this.state === 'dead') { this.vel.x *= Math.exp(-6 * dt); this.vel.z *= Math.exp(-6 * dt); this._integrate(dt); return; }
+    if (this.state === 'dead') { this.sprinting = this.swimFast = false; this.vel.x *= Math.exp(-6 * dt); this.vel.z *= Math.exp(-6 * dt); this._integrate(dt); return; }
     // Carried along a string of light: the string moves him (see strings.js).
-    if (this.state === 'ride') return;
+    if (this.state === 'ride') { this.sprinting = this.swimFast = false; this._tickStamina(dt); return; }
     // Water deep enough to float in: swim. Shallow water is waded through like ground.
     const surface = this.world.waterLevel(this.pos.x, this.pos.z);
     this.water = surface;
@@ -150,6 +182,9 @@ export class Player {
       if (this.vel.y < -6 || this.airTime > 0.3) this.emit('splash', { speed: -this.vel.y });
       this.setState('swim'); this.attack = null; this.comboStep = -1; this.sprinting = false;
     }
+    this.sprinting = this.state === 'move' && input.held.has('sprint') && wishLen > 0.5 && this.grounded;
+    this.swimFast = this.state === 'swim' && input.held.has('sprint') && wishLen > 0.5;
+    this._tickStamina(dt);
     if (this.state === 'swim') { this._swim(dt, input, wish, wishLen, surface); return; }
     if (input.pressed.has('jump')) this.jumpBuffer = T.buffer;
     if (input.pressed.has('dodge')) this.dodgeBuffer = this.film ? 1e-6 : T.buffer;
@@ -158,9 +193,7 @@ export class Player {
     this.sinceHurt = (this.sinceHurt ?? 99) + dt;
     if (this.sinceHurt > 9 && !this.inCombat && this.health < this.healthMax * 0.5) this.health = Math.min(this.healthMax * 0.5, this.health + 2.5 * dt);
     if (this.state === 'move') {
-      this.sprinting = input.held.has('sprint') && wishLen > 0.5 && this.stamina > 1 && this.grounded;
       if (this.sprinting) this.walking = false;
-      if (this.sprinting) { this.stamina = Math.max(0, this.stamina - T.sprintCost * dt); this.staminaWait = 0.25; }
       const top = (this.sprinting ? T.sprint : wishLen > 0.55 && !this.walking ? T.run : T.walk) * (this.lockTarget ? 0.82 : 1);
       const accel = this.grounded ? T.accel : T.airAccel;
       const tx = wish.x * top * wishLen, tz = wish.z * top * wishLen;
@@ -206,6 +239,10 @@ export class Player {
       const drag = Math.exp(-7.5 * dt);
       this.vel.x *= drag; this.vel.z *= drag;
       if (input.pressed.has('attack')) this.attackQueued = true;
+      if (!this.whiffChecked && this.stateTime > a.hit[1]) {
+        this.whiffChecked = true;
+        if (!this.attackLanded && this.hitDone.size === 0) this.whiff(a.missCost ?? 0);
+      }
       if (this.dodgeBuffer > 0 && this.stateTime > a.hit[1] && this.spend(T.rollCost)) {
         this.dodgeBuffer = 0; this.setState('roll'); this.attack = null; this.comboStep = -1;
         const d = wishLen > 0.2 ? wish : this.facing;
@@ -259,8 +296,7 @@ export class Player {
   // where the bottom comes up under him or with a kick up onto a low bank.
   _swim(dt, input, wish, wishLen, surface) {
     const T = TUNE, W = this.world;
-    const fast = input.held.has('sprint') && wishLen > 0.5 && this.stamina > 1;
-    if (fast) { this.stamina = Math.max(0, this.stamina - T.swimCost * dt); this.staminaWait = 0.25; }
+    const fast = this.swimFast;
     const top = (fast ? T.swimFast : T.swim) * wishLen;
     const k = Math.min(1, 5 * dt);
     this.vel.x += (wish.x * top - this.vel.x) * k; this.vel.z += (wish.z * top - this.vel.z) * k;
@@ -283,7 +319,7 @@ export class Player {
     if (this.stepPhase >= 1) { this.stepPhase -= 1; this.emit('stroke', { speed: this.speed }); }
     // Out: the ground under him is within standing depth, or he has risen clear of the water.
     const here = W.waterLevel(this.pos.x, this.pos.z);
-    if (here - g < T.swimDepth - 0.12 || this.pos.y > here - 0.25) { this.setState('move'); this.grounded = this.pos.y - g < 0.08; }
+    if (here - g < T.swimDepth - 0.12 || this.pos.y > here - 0.25) { this.swimFast = false; this.setState('move'); this.grounded = this.pos.y - g < 0.08; }
   }
 
   _integrate(dt) {
