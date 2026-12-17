@@ -284,8 +284,26 @@ export class UI {
       this._showHints(12000);
     }
     if (type === 'boss') {
+      el.boss.classList.remove('cow', 'won');
       el.boss.classList.toggle('on', !!d.enemy);
       if (d.enemy) { el.bossName.textContent = d.enemy.def.name; const n = d.enemy.def.phases ?? 1; el.bossNotches.innerHTML = Array.from({ length: n - 1 }, (_, i) => `<i style="left:${(((i + 1) / n) * 100).toFixed(1)}%"></i>`).join(''); }
+    }
+    if (type === 'cow') {
+      if (d.phase === 'begin') {
+        this.toast('Secret Cow Level', 'Cull fifty cows before three minutes pass');
+        if (!g.boss) {
+          el.boss.classList.add('on', 'cow'); el.boss.classList.remove('won');
+          el.bossNotches.innerHTML = [20, 40, 60, 80].map((pct) => `<i style="left:${pct}%"></i>`).join('');
+        }
+        this._slow = 0;
+      }
+      if (d.phase === 'slain') this._slow = 0;
+      if (d.phase === 'cape') this.toast('Cow Slayer!', d.firstUnlock ? 'A new cape awaits under Hero (J)' : 'Fifty cattle culled once more');
+      if (d.phase === 'end') {
+        if (!g.boss) el.boss.classList.remove('on', 'cow', 'won');
+        this.toast('The herd vanishes', `${d.slain} ${d.slain === 1 ? 'cow' : 'cows'} culled${d.wonCape ? '  ·  Cow Slayer!' : ''}`);
+        this._slow = 0;
+      }
     }
     if (type === 'tuned') this.toast(`${cap(NAMES[d.spire.id] ?? 'The spire')} sings`, `${g.spires.filter((s) => s.tuned).length} of ${g.spires.length} voices`);
     if (type === 'quest') {
@@ -399,6 +417,22 @@ export class UI {
     el.grab.classList.toggle('on', !g.input.locked && !g.input.usingPad && !g.cine);
     const lowHealth = hk < 0.3 ? 0.55 * (1 - hk / 0.3) : 0;
     if (!el.hurt.style.transition) el.hurt.style.opacity = String(lowHealth);
+    if (!g.boss && g.cows?.active) {
+      const cw = g.cows, won = cw.slain >= cw.goal, sec = Math.max(0, Math.ceil(cw.left));
+      const mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, '0');
+      const label = won ? `Cow Slayer!  ·  ${cw.slain} culled  ·  ${mm}:${ss}` : `Secret Cow Level  ·  ${cw.slain} / ${cw.goal}  ·  ${mm}:${ss}`;
+      if (!el.boss.classList.contains('cow')) {
+        el.boss.classList.add('on', 'cow');
+        el.bossNotches.innerHTML = [20, 40, 60, 80].map((pct) => `<i style="left:${pct}%"></i>`).join('');
+      }
+      el.boss.classList.toggle('won', won);
+      if (el.bossName.textContent !== label) el.bossName.textContent = label;
+      const k = Math.max(0, Math.min(1, cw.slain / cw.goal));
+      el.bossBar.style.transform = `scaleX(${k.toFixed(3)})`;
+      el.bossGhost.style.transform = `scaleX(${k.toFixed(3)})`;
+    } else if (!g.boss && el.boss.classList.contains('cow')) {
+      el.boss.classList.remove('on', 'cow', 'won');
+    }
     if (g.prompt) {
       el.prompt.classList.add('on'); el.promptKeyText.textContent = g.input.usingPad ? 'Y' : g.prompt.key;
       if (el.promptText.textContent !== g.prompt.text) el.promptText.textContent = g.prompt.text;
@@ -451,7 +485,11 @@ export class UI {
       const seen = (g.seenPlaces ??= []);
       for (const tl of g.trials.list) if (!seen.includes(tl.def.id) && Math.hypot(tl.x - p.pos.x, tl.z - p.pos.z) < 110) seen.push(tl.def.id);
       for (const c of g.chimes.list) if (!seen.includes('chime:' + c.id) && Math.hypot(c.x - p.pos.x, c.z - p.pos.z) < 70) seen.push('chime:' + c.id);
-    } else if (this._tr?.count && g.trials.run) el.questCount.textContent = g.tracker()?.count ?? '';
+    } else if (this._tr?.count && (g.trials.run || g.cows?.active)) {
+      const tr = g.tracker();
+      el.questText.textContent = tr?.text ?? '';
+      el.questCount.textContent = tr?.count ?? '';
+    }
 
     this._marker(el.marker, el.markerText, g.marker, g.marker?.way ? 6 : 14);
     this._marker(el.marker2, el.marker2Text, this._tr?.mark ?? null, 4);
@@ -577,6 +615,11 @@ export class UI {
     const diamond = (x, y, r, fill, stroke, w = 1.4) => { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = w; ctx.stroke(); } };
     // Lost notes still out there, once the mapmaker's marks are all found.
     if (g.quests.state.vellum?.s === 'done') { ctx.fillStyle = 'rgba(231,194,125,0.6)'; for (const n of g.notes.list) if (!n.taken) { const [x, y] = this._xy(n.x, n.z); ctx.fillRect(x - 0.9, y - 0.9, 1.8, 1.8); } }
+    // Grazing cows during the Secret Cow Level.
+    if (g.cows?.active) {
+      ctx.fillStyle = '#c88950';
+      for (const cw of g.cows.list) if (cw.alive) { const [x, y] = this._xy(cw.pos.x, cw.pos.z); ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 6.283); ctx.fill(); }
+    }
     // The bells of the outer courts: hollow until rung.
     for (const b of g.bells.list) { if (!b.rung && g.spires.find((s) => s.id === b.id)?.tuned) continue; const [x, y] = this._xy(b.x, b.z); ctx.fillStyle = b.rung ? gold : 'rgba(10,12,16,0.8)'; ctx.strokeStyle = b.rung ? 'rgba(10,12,16,0.6)' : 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 6.283); ctx.fill(); ctx.stroke(); }
     // Reliquaries the people of a mesa have spoken of: a small open square.
@@ -649,7 +692,7 @@ export class UI {
     this.el.hero.innerHTML = `<div class="col"><h3>${this.atBench ? "The luthier's bench" : 'What you carry'}</h3>
         <p class="lead">${lead}</p>
         <div class="resline"><i></i><b>${g.xp}</b><span>resonance</span></div>${rows}
-        <h3 class="gap">The cape</h3><div class="dyes">${Object.entries(DYES).map(([id, [name, c, how]]) => { const open = g.dyeOpen(id), on = (g.cape ?? 'red') === id; return `<button class="dye ${on ? 'on' : ''}" data-dye="${id}" ${open ? '' : 'disabled'}><i style="background: rgb(${c.map((v) => Math.round(255 * Math.pow(v, 0.45))).join(',')})"></i><b>${name}</b><span>${open ? (on ? 'Worn' : 'Wear') : how}</span></button>`; }).join('')}</div></div>
+        <h3 class="gap">The cape</h3><div class="dyes">${Object.entries(DYES).map(([id, [name, c, how, , secret]]) => { const open = g.dyeOpen(id); if (secret && !open) return ''; const on = (g.cape ?? 'red') === id; return `<button class="dye ${id} ${on ? 'on' : ''}" data-dye="${id}" ${open ? '' : 'disabled'}><i style="background: rgb(${c.map((v) => Math.round(255 * Math.pow(v, 0.45))).join(',')})"></i><b>${name}</b><span>${open ? (on ? 'Worn' : 'Wear') : how}</span></button>`; }).join('')}</div></div>
       <div class="col"><h3>Charms<small>${worn.length} of ${R.slots()} worn</small></h3>${charms || '<p class="lead">The singers kept their keepsakes in reliquaries, one on every mesa, off the paths.</p>'}${found.length && left ? `<p class="more">${left} more ${left === 1 ? 'lies' : 'lie'} unopened in the Vale.</p>` : ''}</div>
       <div class="col"><h3>What the spires taught</h3>${skills}</div>`;
   }

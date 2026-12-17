@@ -48,7 +48,7 @@ ${SH_GLSL}
 ${TERRAIN_SAMPLING}
 ${LIGHTING}
 uniform vec3 uAlbedo; uniform vec4 uSurf;   // rough, metal, sheen, emissive
-uniform float uTime; uniform float uFlash; uniform float uRim;
+uniform float uTime; uniform float uFlash; uniform float uRim; uniform float uPolka;
 in vec3 vWorld; in vec3 vNormal; in vec3 vRest;
 void main() {
   vec3 N = normalize(vNormal);
@@ -58,7 +58,14 @@ void main() {
   float n = fbm3(vRest * 38.0, 3), n2 = vnoise3(vRest * 9.0);
   // Cloth is evenly dyed; metal and leather carry more wear.
   float grain = uSurf.z > 0.3 ? 0.05 : 0.12;
-  vec3 alb = uAlbedo * (0.86 + 0.24 * n2) * (1.0 - grain + 2.0 * grain * n);
+  vec3 baseAlb = uAlbedo;
+  if (uPolka > 0.001) {
+    vec2 puv = vRest.xy / 0.115;
+    puv.x += mod(floor(puv.y), 2.0) * 0.5;
+    float spot = 1.0 - smoothstep(0.255, 0.295, length(fract(puv) - 0.5));
+    baseAlb = mix(baseAlb, vec3(0.095, 0.04, 0.015), spot * uPolka);
+  }
+  vec3 alb = baseAlb * (0.86 + 0.24 * n2) * (1.0 - grain + 2.0 * grain * n);
   float rough = clamp(uSurf.x + (n - 0.5) * 0.16, 0.06, 1.0);
   float vis = sunVisibility(vWorld + N * 0.03 + uSunDir * 0.06);
   vec3 col = shadeSurface(alb, rough, uSurf.y, N, V, vis, 0.9, 0.0);
@@ -255,7 +262,7 @@ export class Hero {
       const [alb, rough, metal, sheen, em] = LOOKS[k];
       return (mats[k] ??= new THREE.ShaderMaterial({
         vertexShader: HERO_VERT, fragmentShader: HERO_FRAG, defines: D, side: THREE.DoubleSide,
-        uniforms: { ...pipe.lit(), uAlbedo: { value: new THREE.Vector3(...alb) }, uSurf: { value: new THREE.Vector4(rough, metal, sheen, em) }, uFlash: this.flash, uRim: this.rim },
+        uniforms: { ...pipe.lit(), uAlbedo: { value: new THREE.Vector3(...alb) }, uSurf: { value: new THREE.Vector4(rough, metal, sheen, em) }, uFlash: this.flash, uRim: this.rim, uPolka: { value: 0 } },
       }));
     };
     const depth = new THREE.ShaderMaterial({ vertexShader: HERO_DEPTH_VERT, fragmentShader: 'void main() {}', colorWrite: false, side: THREE.DoubleSide });

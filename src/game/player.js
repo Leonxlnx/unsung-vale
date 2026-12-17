@@ -108,14 +108,20 @@ export class Player {
     this.attack = desc; this.comboStep = index; this.attackQueued = false; this.hitDone.clear();
     this.setState('attack');
     // Turn toward the lock target or the stick before committing.
-    const want = this._wish.lengthSq() > 0.04 ? this._wish : this.facing;
+    const hasWish = (this._wish?.lengthSq() ?? 0) > 0.04;
+    const want = hasWish ? this._wish : this.facing;
     const foe = this.lockTarget ?? this.aimAssist?.(want.x, want.z) ?? null;
     if (foe && Math.hypot(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z) > 0.4) this.yaw = Math.atan2(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z);
-    else if (this._wish.lengthSq() > 0.04) this.yaw = Math.atan2(this._wish.x, this._wish.z);
-    const f = this.facing;
+    else if (hasWish) this.yaw = Math.atan2(this._wish.x, this._wish.z);
     // The lunge carries about lunge / 7.5 metres; with a foe ahead it ends at striking distance.
     let lunge = desc.lunge;
     if (foe) { const gap = Math.hypot(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z) - (foe.def?.radius ?? 0.5) - desc.reach * 0.5; lunge = Math.max(0.6, Math.min(desc.lunge * 2, gap * 7.5)); }
+    else {
+      const cl = this.chimeAssist?.(this._camX ?? this.facing.x, this._camZ ?? this.facing.z, hasWish, lunge);
+      if (Number.isFinite(cl)) lunge = cl;
+    }
+    (this.swingStart ??= new THREE.Vector3()).copy(this.pos);
+    const f = this.facing;
     this.vel.x = f.x * lunge; this.vel.z = f.z * lunge;
     this.emit('swing', { index });
     return true;
@@ -135,6 +141,7 @@ export class Player {
 
     // Movement wish in world space, relative to the camera.
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+    this._camX = fx; this._camZ = fz;
     this._wish ??= new THREE.Vector3();
     const wish = this._wish.set(fx * input.move.y - fz * input.move.x, 0, fz * input.move.y + fx * input.move.x);
     const wishLen = Math.min(1, wish.length());

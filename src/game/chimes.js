@@ -33,6 +33,8 @@ const LINES = [
   'Whoever rang the three in one breath could ask a wish of the wind. It mostly said no.',
 ];
 const PITCH = [0.75, 1.0, 1.335], SIZE = [1.0, 0.8, 0.62];
+// Secret Cow Level sequence on the Aurel chimes (once Aurel sings & chimes are solved): S-M-L-S-M-L-L-L-S.
+const COW_SEQ = [2, 1, 0, 2, 1, 0, 0, 0, 2];
 
 export class Chimes {
   constructor(game, pipe) {
@@ -67,16 +69,74 @@ export class Chimes {
       this.list.push({ id, n, x, y, z, yaw, bells, next: 0, done: done.includes(id), glow: done.includes(id) ? 1 : 0 });
     });
     game.addProp(frames);
+    if (game.player) {
+      game.player.chimeAssist = (cx, cz, hasWish, lunge) => this._assistSwing(game.player, cx, cz, hasWish, lunge);
+    }
   }
 
   get doneCount() { return this.list.filter((c) => c.done).length; }
 
+  // When standing right before a chime stand with no enemy targeted, let a stationary swing follow
+  // the camera's aim and stop at comfortable blade reach rather than lunging past into a neighbour.
+  _assistSwing(p, camX, camZ, hasWish, lunge) {
+    let stand = null, sd = 3.6;
+    for (const c of this.list) {
+      if (Math.abs(p.pos.y - c.y) > 1.5) continue;
+      const d = Math.hypot(p.pos.x - c.x, p.pos.z - c.z);
+      if (d < sd) { sd = d; stand = c; }
+    }
+    if (!stand) return null;
+    if (!hasWish) {
+      const canSeeBell = stand.bells.some((b) => {
+        const dx = b.x - p.pos.x, dz = b.z - p.pos.z;
+        const along = dx * camX + dz * camZ, perp = Math.abs(dx * camZ - dz * camX);
+        return along > 0.05 && along < 2.7 && perp < 1.35;
+      });
+      if (canSeeBell) p.yaw = Math.atan2(camX, camZ);
+    }
+    const f = p.facing;
+    let bestAlong = Infinity;
+    for (const b of stand.bells) {
+      const dx = b.x - p.pos.x, dz = b.z - p.pos.z;
+      const along = dx * f.x + dz * f.z, perp = Math.abs(dx * f.z - dz * f.x);
+      if (along > -0.05 && along < 2.5 && perp < 1.05 && along < bestAlong) bestAlong = along;
+    }
+    if (!Number.isFinite(bestAlong)) return null;
+    return Math.min(lunge, Math.max(0.25, (bestAlong - 0.9) * 6.0));
+  }
+
   _ring(c, b) {
     const g = this.g;
     b.swing = 1;
+    if (c.done) {
+      const canCow = c.id === 'aurel' && !g.cine && !g.cows?.active && g.spires?.find((s) => s.id === 'aurel')?.tuned;
+      if (canCow) {
+        const step = c.cowStep ?? 0;
+        if (b.voice === COW_SEQ[step]) {
+          c.cowStep = step + 1;
+          if (c.cowStep >= 3) {
+            g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.8 + 0.4 * (2 - b.voice), life: 0.55, strength: 1.0, width: 0.09, color: [3.6, 2.5, 1.3] });
+            g.particles.burst(b.x, c.y + 1.8, b.z, 14, { speed: 3.1, life: 0.65, size: 0.05, color: [4.4, 3.3, 2.0], gravity: 2.0, drag: 1.4 });
+            g.emit('cow', { phase: 'chimeMoo', id: c.id, voice: b.voice, step: c.cowStep, pos: b, y: c.y + 2.1 });
+            if (c.cowStep >= COW_SEQ.length) {
+              c.cowStep = 0;
+              g.cows?.begin();
+            }
+            return;
+          }
+        } else {
+          c.cowStep = 0;
+        }
+      } else if (c.id === 'aurel') {
+        c.cowStep = 0;
+      }
+      g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.6 + 0.5 * (2 - b.voice), life: 0.5, strength: 0.9, width: 0.08, color: [3.4, 2.5, 1.1] });
+      g.particles.burst(b.x, c.y + 1.8, b.z, 8, { speed: 2.5, life: 0.6, size: 0.04, color: [4, 3, 1.4], gravity: 2, drag: 1.5 });
+      g.emit('chime', { phase: 'ring', pitch: PITCH[b.voice] });
+      return;
+    }
     g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.6 + 0.5 * (2 - b.voice), life: 0.5, strength: 0.9, width: 0.08, color: [3.4, 2.5, 1.1] });
     g.particles.burst(b.x, c.y + 1.8, b.z, 8, { speed: 2.5, life: 0.6, size: 0.04, color: [4, 3, 1.4], gravity: 2, drag: 1.5 });
-    if (c.done) { g.emit('chime', { phase: 'ring', pitch: PITCH[b.voice] }); return; }
     if (b.voice === c.next) {
       c.next++; b.lit = true;
       g.emit('chime', { phase: 'ring', pitch: PITCH[b.voice], right: true });
@@ -118,17 +178,33 @@ export class Chimes {
       }
       if (!playing || d > 6) continue;
       if (!c.done && !this.hinted && d < 5) { this.hinted = true; g.emit('hint', { title: 'Chimes', text: 'Three voices hang here. Strike them with the blade, from the lowest voice to the highest.' }); }
-      // A swing that passes through a chime rings it, once per swing.
+      // A swing that passes through a chime rings only the single bell with the greatest
+      // blade-to-bell hitbox overlap, masking the other two for the rest of the swing.
       if (!p.attackActive) continue;
       if (p.hitDone.has(c) || Math.abs(p.pos.y - c.y) > 1.5) continue;
-      let best = null, bs = 0.55;
+      const ox = p.swingStart ? (p.swingStart.x + p.pos.x) * 0.5 : p.pos.x;
+      const oz = p.swingStart ? (p.swingStart.z + p.pos.z) * 0.5 : p.pos.z;
+      const fx = p.facing.x, fz = p.facing.z;
+      const bladeR = 0.43;
+      let best = null, bestOverlap = 0;
       for (const b of c.bells) {
-        const dx = b.x - p.pos.x, dz = b.z - p.pos.z, dd = Math.hypot(dx, dz);
-        if (dd > 2.6) continue;
-        const aim = dd < 0.4 ? 1 : (dx * p.facing.x + dz * p.facing.z) / dd;
-        if (aim > bs) { bs = aim; best = b; }
+        const dx = b.x - ox, dz = b.z - oz;
+        const along = dx * fx + dz * fz;
+        if (along < -0.05 || along > 2.35) continue;
+        const perp = Math.abs(dx * fz - dz * fx);
+        const clamped = Math.max(0.15, Math.min(1.55, along));
+        const segDist = Math.hypot(along - clamped, perp);
+        const bellR = 0.33 + 0.08 * SIZE[b.voice];
+        const pen = bladeR + bellR - segDist;
+        if (pen <= 0) continue;
+        const overlap = pen / (1 + 0.65 * perp);
+        if (overlap > bestOverlap) { bestOverlap = overlap; best = b; }
       }
-      if (best) { p.hitDone.add(c); this._ring(c, best); }
+      if (best) {
+        p.hitDone.add(c);
+        p.noteHit?.(true);
+        this._ring(c, best);
+      }
     }
   }
 }

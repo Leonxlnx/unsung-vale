@@ -138,6 +138,8 @@ turns exactly as far as the hand moves, whatever the system's pointer settings.
   tracker, conversations, a map drawn from the terrain itself, a journal, settings.
   Progress is saved in the browser.
 
+There is no secret cow level.
+
 ## How it is made
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) walks through the engine, the world generators

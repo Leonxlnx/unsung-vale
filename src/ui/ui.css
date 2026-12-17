@@ -360,6 +360,17 @@ input[type='range']::-moz-range-thumb { width: 11px; height: 11px; background: v
 #journey .dye span { font-size: 13px; color: var(--ink-3); }
 #journey .dye:disabled b { color: var(--ink-3); font-weight: 400; }
 #journey .dye.on span { color: var(--gold); }
+#journey .dye.cow i {
+  background-color: #f4f1ea !important;
+  background-image: radial-gradient(circle, #6b3818 1.3px, transparent 1.55px), radial-gradient(circle, #6b3818 1.3px, transparent 1.55px) !important;
+  background-size: 5px 5px !important;
+  background-position: 0 0, 2.5px 2.5px !important;
+}
+#hud .boss.cow .name { font-variant-numeric: tabular-nums; }
+#hud .boss.cow .meter { height: 4px; }
+#hud .boss.cow .meter .fill { background: var(--gold); }
+#hud .boss.cow.won .name { color: var(--gold); }
+#hud .boss.cow.won .meter .fill { box-shadow: 0 0 12px rgba(231, 194, 125, 0.75); }
 #journey h3 small { font-size: 13.5px; font-weight: 400; color: var(--ink-3); margin-left: 14px; letter-spacing: 0; }
 #journey .pane.hero .col:first-child { flex: 1.2; }
 @media (max-width: 1180px) { #journey .pane.hero { flex-wrap: wrap; overflow: auto; } #journey .pane.hero .col { flex: 1 1 320px; overflow: visible; } }
