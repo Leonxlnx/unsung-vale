@@ -476,6 +476,7 @@ window.__dbg = {
         Object.assign(p.up, { health: 0, stamina: 0, blade: 0 }); g._skills();
         g.quests.state = {}; for (const it of g.quests.items) g.quests.group.remove(it.mesh); g.quests.items = []; g.trials.run = null; g.trials.list.forEach((t) => { t.done = false; }); g.trialsDone = []; g.bellsRung = {}; g.charmsFound = []; g.charmsWorn = []; g.slain = {}; g.echoes = []; g.encounters.echo = null; g.encounters.reached = {}; g.cape = 'red'; g.falls = 0; g.geodesBroken = []; g.geodes.list.forEach((c) => { c.gone = false; }); g.chimesDone = []; g.chimes.list.forEach((c) => { c.done = false; c.next = 0; c.bells.forEach((b) => { b.lit = false; }); }); g.reliquaries.list.forEach((r) => { r.open = false; }); g._charms(); g.bells.list.forEach((q) => { q.rung = false; }); g.notes.list.forEach((n) => { n.taken = false; n.k = 1; }); g.notes.count = 0;
         for (const n of g.people.list) { n.awake = !n.spire; n.k = n.awake ? 1 : 0; g.people._dye(n); }
+        g.cows?.stop(false); g.cowCape = false; g.chimes.list.forEach((c) => { c.cowStep = 0; });
         g._spawnEncounters(); g.story.said.add('lookout'); p.spawn(sites.spawn.x, sites.spawn.y, sites.spawn.z, sites.spawn.yaw); g.story.leg = null; g.story._goal();
       }
       b = this._play = { t: 0, stuck: 0, last: p.pos.clone(), log: [], deaths: 0, obj: '', talkT: 0, sideT: 0, time: { story: 0, side: 0, fight: 0, talk: 0, ride: 0, tune: 0 } };

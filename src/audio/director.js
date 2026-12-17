@@ -1,10 +1,12 @@
 // Connects game events to sound: which effect plays for what, which music fits the moment,
 // and how the ambience follows the player through the valley.
 import * as THREE from 'three';
+import { createCowAudio } from './cows.js';
 
 export function connectAudio(audio, game, ui, falls) {
   const right = new THREE.Vector3(), cam = new THREE.Vector3();
   const at = (name, pos, opts) => audio.sfxAt(name, pos, cam, right, opts);
+  const cowAudio = createCowAudio(audio);
   let triumph = 0;
   // A newer sound where the set has one, the older stand-in where it does not.
   const k = (name, alt) => (audio.manifest?.sfx?.[name] ? name : alt);
@@ -67,6 +69,7 @@ export function connectAudio(audio, game, ui, falls) {
       if (d.phase === 'ring') { audio.sfx(k('crystal', 'pickup'), { volume: d.wrong ? 0.35 : 0.6, pitch: d.pitch, spread: 0, wet: 0.5 }); if (d.wrong) audio.sfx(k('block', 'hurt'), { volume: 0.22, pitch: 0.6, spread: 0 }); }
       if (d.phase === 'done') { [0.75, 1.0, 1.335, 1.5].forEach((pt, i) => setTimeout(() => audio.sfx(k('crystal', 'pickup'), { volume: 0.5, pitch: pt, spread: 0, wet: 0.6 }), 350 + i * 150)); audio.sfx(k('quest_done', 'upgrade'), { volume: 0.5, spread: 0, wet: 0.4 }); }
     }
+    if (type === 'cow') cowAudio.onEvent(d, cam, right);
     if (type === 'cadence') {
       if (d.up) audio.sfx(k('item', 'pickup'), { volume: 0.3, pitch: 0.85 + 0.16 * d.level, spread: 0, wet: 0.45 });
       if (d.up && d.level === 4) audio.sfx(k('bell', 'crystal'), { volume: 0.32, pitch: 1.5, spread: 0, wet: 0.5 });
@@ -94,7 +97,7 @@ export function connectAudio(audio, game, ui, falls) {
     if (type === 'hit') {
       // Steel on crystal: the bright ring of the blade, a chip of crystal, and weight under the big ones.
       audio.sfx('hit', { volume: d.heavy ? 0.75 : 0.65 });
-      audio.sfx('crystal', { volume: 0.34, delay: 0.02 });
+      if (!d.cow) audio.sfx('crystal', { volume: 0.34, delay: 0.02 });
       if (d.heavy) audio.sfx('hit_heavy', { volume: 0.5 });
       if (d.enemy?.def.boss) audio.sfx('block', { volume: 0.3, wet: 0.3 });        // the colossus rings like struck armour
     }

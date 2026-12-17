@@ -35,11 +35,13 @@ const SHAPES = {
 // | elites (named Mute brought down) | trials (trials won) | relics (reliquaries opened)
 // | bells (bells rung) | echoes (echoes answered) | chimes (sets rung right) | crystals
 // (song-crystals broken). after: offered once that one is done.
+const WEN_RUMOUR = 'I have also heard there is one set of chimes that makes a very strange sound if you strike them in reverse order...';
+
 export const QUESTS = [
   { id: 'scales', giver: 'wen', title: 'Low, Middle, High', kind: 'chimes', verb: 'Set chimes right on the mesas', need: 4, reward: { up: 'stamina', xp: 120 },
     offer: ['Do you know about the chimes? There are three bells and you have to hit them low, middle, high. I can do it. I did it once.', 'There is a set on every mesa nearly. If you do four I will tell you a secret.'],
     wait: ['Four sets of chimes. Low, middle, high. The big one is the low one.'],
-    done: ['Four! Even Bram has only done two and he is old.', 'The secret is you breathe out when you run, not in. Maren told me. Now you know it too.'] },
+    done: ['Four! Even Bram has only done two and he is old.', 'The secret is you breathe out when you run, not in. Maren told me. Now you know it too.', WEN_RUMOUR] },
   { id: 'amber', giver: 'bram', title: 'Amber for the Mason', kind: 'crystals', verb: 'Break song-crystals open in the meadows', need: 12, reward: { up: 'health', xp: 130 },
     offer: ['You have seen the amber growing in the grass? Song gone solid. My father ground it into the mortar; that is why the old walls hum.', 'I cannot leave the terrace, not with this knee. Break a dozen open out there and what comes loose will find its way back into the stone. And into you.'],
     wait: ['A dozen clusters of the amber. They stand in the meadows on every mesa and spark a little.'],
@@ -257,7 +259,8 @@ export class Quests {
     } else if (fresh) { lines = fresh.offer; done = () => this._start(fresh); }
     else {
       // Their line for where the journey stands, the first time; after that, whatever else is on their mind.
-      const n0 = ((this.chatN ??= {})[id] = (this.chatN[id] ?? -1) + 1), more = CHAT[id];
+      const n0 = ((this.chatN ??= {})[id] = (this.chatN[id] ?? -1) + 1);
+      const more = id === 'wen' && this.state.scales?.s === 'done' ? [...CHAT.wen, WEN_RUMOUR] : CHAT[id];
       lines = n0 === 0 || !more ? this._idle(id, tuned) : [more[(n0 - 1) % more.length]];
     }
     if (!(g.metPeople ??= []).includes(id)) g.metPeople.push(id);
